@@ -87,6 +87,14 @@ if any label overlaps a line, station or other label. Station coordinates come f
 WMATA's `jStations` list, saved in `scripts/system-map/latlon.json`. To change the map, edit
 `scripts/system-map/model.py` and run `python3 scripts/system-map/build.py`.
 
+The land under the lines is real geography: the DC boundary, rivers, National Park
+Service land and interstates, from the US Census Bureau's TIGERweb service (public domain).
+`scripts/system-map/fetch_geo.py` downloads it once into `scripts/system-map/geo.json`.
+The schematic isn't to scale, so `scripts/system-map/geo.py` bends that geography to fit
+it. It fits a smooth warp (a thin-plate spline) that moves every station's real location
+onto its spot on the map, so the rivers and borders fall between the right stations. The
+build only reads `geo.json`, so CI can rebuild the map without a network connection.
+
 Each train is drawn on its line's track. A stopped train sits at its station. A moving
 one sits between its previous and next stations, as far along as its GPS position has
 got (`src/lib/train-position.ts`). Predictions carry no train id, so arrival rows are

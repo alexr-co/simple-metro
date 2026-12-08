@@ -45,6 +45,7 @@ body {
   --park: #e2ecd9;
   --water: #d3e3ec;
   --water-ink: #6f93a8;
+  --road: rgba(255,255,255,0.85);
   --alert: #d97706;
   --outage: #b45309;
   --arrow: #3a3832;
@@ -76,6 +77,7 @@ body {
   --park: #18241a;
   --water: #1a272e;
   --water-ink: #5d8296;
+  --road: rgba(243,239,227,0.07);
   --arrow: #d9d5ca;
   --train-edge: #100f0b;
 }
@@ -596,9 +598,11 @@ body {
 .mx-view { transition: transform 0.45s ease; }
 .mx-stage.dragging .mx-view, .mx-stage.resizing .mx-view { transition: none; }
 
-.mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5; stroke-dasharray: 6 5; stroke-linejoin: round; }
-.mx-backdrop .park { fill: none; stroke: var(--park); stroke-linecap: round; stroke-linejoin: round; }
-.mx-rivers polyline { fill: none; stroke: var(--water); stroke-linecap: round; stroke-linejoin: round; }
+.mx-backdrop path { stroke-linejoin: round; stroke-linecap: round; }
+.mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.mx-backdrop .park { fill: var(--park); }
+.mx-backdrop .water { fill: var(--water); }
+.mx-backdrop .road { fill: none; stroke: var(--road); stroke-width: 3; }
 .mx-places text {
   fill: var(--ink); opacity: 0.28; font-family: var(--mono); font-size: 13px; font-weight: 700;
   letter-spacing: 3px; text-anchor: middle;
