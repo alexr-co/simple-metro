@@ -59,6 +59,11 @@ const nowSecond = {
 const useNowSecond = () =>
   useSyncExternalStore(nowSecond.subscribe, nowSecond.getSnapshot);
 
+// Data younger than this reads as "updated just now". The board normally
+// polls every ~6s, so data is at most ~7s old when healthy; the seconds count
+// only appears once updates are actually running late.
+const JUST_NOW_SEC = 10;
+
 // "updated Xs ago" label. Isolated so its 1s ticker re-renders only this
 // span, not the whole board.
 function UpdatedAgo({ updatedAt, failing }: { updatedAt: number | null; failing: boolean }) {
@@ -66,7 +71,7 @@ function UpdatedAgo({ updatedAt, failing }: { updatedAt: number | null; failing:
   const elapsed = updatedAt == null ? null : Math.max(0, nowSec - Math.floor(updatedAt / 1000));
   const text =
     elapsed == null ? (failing ? 'no data' : 'updating…')
-    : elapsed < 2   ? 'updated just now'
+    : elapsed < JUST_NOW_SEC ? 'updated just now'
     : elapsed < 60  ? `updated ${elapsed}s ago`
     : `updated ${Math.floor(elapsed / 60)}m ago`;
   return <span className="mx-ago">{text}</span>;
