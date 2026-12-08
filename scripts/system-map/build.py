@@ -140,7 +140,7 @@ def emit(path):
     for m,k in sorted(MK.items()):
         d={'id':m,'kind':k['kind'],'x':r(k['x']),'y':r(k['y'])}
         if k['kind']=='pill': d.update(len=r(k['len']),ang=k['ang'])
-        else: d['r']=k['r']
+        else: d['r']=r(k['r'])
         markers.append(d)
     labels=[{'id':m,'x':l['x'],'y':l['y'],'anchor':l['anchor'],'lines':l['lines'],'terminal':m in TERM} for m,l in sorted(LB.items())]
     rivers=[{'points':' '.join(f'{x},{y}' for x,y in pts),'width':w} for pts,w in RIVERS]
