@@ -71,3 +71,19 @@ def mid(c): return ALIAS.get(c,c)
 def P(c): s=ST[mid(c)]; return (s[1],s[2])
 # Hand-placed labels in the dense downtown core: (x, baseline y, anchor)
 LABEL_AT = {'C02':(424,310,'end'), 'D01':(505,405,'end'), 'D02':(544,442,'end'), 'D03':(616,436,'start')}
+
+# ── Backdrop: drawn under the lines. Stylised, in map units, not geographic. ──
+# The DC boundary, cut between border stations (Takoma in, Silver Spring out;
+# Deanwood in, Cheverly out; Congress Heights in, Southern Ave out) and
+# following the Potomac on the Virginia side.
+DC_BOUNDARY = [(-45,-165),(830,-165),(835,-85),(1075,345),(1060,520),(680,790),(500,950),
+               (500,900),(420,700),(420,570),(240,390),(240,330),(120,0)]
+# Parks as wide soft strokes: Rock Creek Park, the National Mall.
+PARKS = [([(265,300),(330,200),(430,100),(470,-20),(480,-160)], 26),
+         ([(262,425),(500,425)], 34)]
+# (text, x, y): centred.
+PLACES = [('WASHINGTON',705,140),('DC',705,158),('MARYLAND',1000,80),('MARYLAND',1000,800),
+          ('VIRGINIA',-60,620),('VIRGINIA',-300,40)]
+# (text, x, y, angle): centred on the river.
+WATER = [('POTOMAC RIVER',330,480,45),('ANACOSTIA RIVER',780,615,-17.4)]
+PLACE_SIZE = 13; PLACE_TRACK = 3

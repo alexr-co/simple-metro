@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { LINES, type ElevatorOutage, type LineCode } from './lib/metro-data';
-import { VIEW, ROUTES, MARKERS, LABELS, RIVERS } from './lib/system-map';
+import { VIEW, ROUTES, MARKERS, LABELS, RIVERS, BACKDROP } from './lib/system-map';
 import { STATION_XY, mapId, type Placed } from './lib/train-position';
 import { useNowSecond } from './lib/now';
 
@@ -181,9 +181,21 @@ export default function SystemMap({
             <g className="mx-view" style={{
               transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
             }}>
+              <g className="mx-backdrop" aria-hidden="true">
+                <polygon className="dc" points={BACKDROP.dc} />
+                {BACKDROP.parks.map((pk, i) => <polyline key={i} className="park" points={pk.points} strokeWidth={pk.width} />)}
+              </g>
               <g className="mx-rivers" aria-hidden="true">
                 {RIVERS.map((rv, i) => <polyline key={i} points={rv.points} strokeWidth={rv.width} />)}
               </g>
+              {showLabels && (
+                <g className="mx-places" aria-hidden="true">
+                  {BACKDROP.places.map((pl, i) => <text key={i} x={pl.x} y={pl.y}>{pl.text}</text>)}
+                  {BACKDROP.water.map((w, i) => (
+                    <text key={i} className="water" transform={`translate(${w.x} ${w.y}) rotate(${w.angle})`}>{w.text}</text>
+                  ))}
+                </g>
+              )}
               <g className={'mx-lines' + (focusLine ? ' focus' : '')} aria-hidden="true">
                 {DRAW_ORDER.flatMap((l) => ROUTES.filter((rt) => rt.line === l).map((rt, i) => (
                   <polyline key={l + i} points={rt.path.map(([x, y]) => `${x},${y}`).join(' ')}

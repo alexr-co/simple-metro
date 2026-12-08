@@ -107,8 +107,17 @@ def box_seg(box,a,b,pad):
         t=i/40; x=a[0]+(b[0]-a[0])*t; y=a[1]+(b[1]-a[1])*t
         if x0<=x<=x1 and y0<=y<=y1: return True
     return False
+def place_box(text,x,y):
+    w=len(text)*(PLACE_SIZE*0.66+PLACE_TRACK); return (x-w/2,y-PLACE_SIZE*0.75,x+w/2,y)
 def check():
     bad=[]
+    for text,x,y in PLACES:
+        box=place_box(text,x,y)
+        hit={LINE_OF[r] for r,a,b in segs_all() if box_seg(box,a,b,6)}
+        if hit: bad.append(f'place {text} x line {sorted(hit)}')
+        for m,l in LB.items():
+            b=l['box']
+            if box[0]<b[2]+4 and b[0]<box[2]+4 and box[1]<b[3]+4 and b[1]<box[3]+4: bad.append(f'place {text} x label {m}')
     items=list(LB.items())
     for i,(m,l) in enumerate(items):
         for m2,l2 in items[i+1:]:
@@ -150,6 +159,18 @@ def emit(path):
     J=lambda o: json.dumps(o,ensure_ascii=False,separators=(',',':'))
     ts=TEMPLATE.format(view=J({'x':r(x0),'y':r(y0),'w':r(x1-x0),'h':r(y1-y0)}),alias=J(ALIAS),routes=J(routes),
         markers=J(markers),labels=J(labels),rivers=J(rivers),lat=J(lat))
+    backdrop={'dc':' '.join(f'{x},{y}' for x,y in DC_BOUNDARY),
+        'parks':[{'points':' '.join(f'{x},{y}' for x,y in pts),'width':w} for pts,w in PARKS],
+        'places':[{'text':t,'x':x,'y':y} for t,x,y in PLACES],
+        'water':[{'text':t,'x':x,'y':y,'angle':a} for t,x,y,a in WATER]}
+    ts+='''
+/** Stylised backdrop under the lines: the DC boundary, parks, place and river names. */
+export const BACKDROP: {
+  dc: string;
+  parks: { points: string; width: number }[];
+  places: { text: string; x: number; y: number }[];
+  water: { text: string; x: number; y: number; angle: number }[];
+} = '''+J(backdrop)+';\n'
     open(path,'w').write(ts)
     print('wrote',path,len(markers),'stations')
 
