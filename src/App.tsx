@@ -873,13 +873,17 @@ export default function App() {
     const mins = since != null && updatedAt != null ? (updatedAt - since) / 60_000 : 0;
     return { p, heldMin: mins >= HELD_AFTER_MIN ? Math.round(mins) : null, eta: etaById.get(p.v.id) ?? null };
   });
+  const heldById = new Map(mapTrains.filter((t) => t.heldMin != null).map((t) => [t.p.v.id, t.heldMin!]));
   const alertStations = useMemo(() => incidentStations(allIncidents, stations), [allIncidents, stations]);
   // A followed train that has left service (or the map) is no longer selected.
   const selected = selectedTrain && placed.some((p) => p.v.id === selectedTrain) ? selectedTrain : null;
   const rowLink: RowLink | undefined = wide ? {
     linkFor: (t) => {
       const p = matches.get(t);
-      return p ? { id: p.v.id, where: whereText(p, mapId(t.loc), nameOf) } : null;
+      if (!p) return null;
+      const held = heldById.get(p.v.id);
+      return { id: p.v.id, where: held != null && p.at
+        ? `held at ${nameOf(p.at)} · ${held} min` : whereText(p, mapId(t.loc), nameOf) };
     },
     hovered: hoveredTrain, selected,
     onHover: setHoveredTrain, onSelect: setSelectedTrain,

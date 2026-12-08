@@ -21,3 +21,6 @@ dist/
 
 # Early throwaway prototype, not part of the final product
 /prototype/
+
+# Python bytecode (scripts/system-map)
+__pycache__/
