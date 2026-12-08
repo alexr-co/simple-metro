@@ -1,5 +1,6 @@
 /* Simple Metro — board styles.
-   Mobile: full-bleed. Tablet/desktop (≥640px): centered card. */
+   Below 1024px the arrivals fill the window. From 1024px they're a column on
+   the left with the live map beside them. */
 
 :root { --sign: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
@@ -69,23 +70,6 @@ body {
   --grid: rgba(243,239,227,0.04);
   --arrow: #d9d5ca;
   --train-edge: #100f0b;
-}
-
-/* ≥640px: center as a card. The gradient body shows around it. */
-@media (min-width: 640px) {
-  #root { align-items: center; justify-content: center; padding: 24px; }
-  .mx-app { align-items: center; justify-content: center; }
-  .mx-root {
-    flex: none;
-    width: 100%;
-    max-width: 600px;
-    height: min(880px, calc(100dvh - 48px));
-    min-height: 0;
-    border-radius: 28px;
-    box-shadow:
-      0 30px 80px rgba(0,0,0,0.22),
-      0 0 0 1px rgba(0,0,0,0.06);
-  }
 }
 
 /* ── selected station ── */
@@ -565,12 +549,8 @@ body {
 
 /* ── desktop: arrivals on the left, live map on the right ── */
 @media (min-width: 1024px) {
-  #root { padding: 0; }
-  .mx-app { align-items: stretch; justify-content: flex-start; height: 100dvh; background: var(--paper); }
-  .mx-root {
-    flex: none; width: 460px; max-width: none; height: 100dvh;
-    border-radius: 0; box-shadow: none; border-right: 1px solid var(--rule);
-  }
+  .mx-app { height: 100dvh; background: var(--paper); }
+  .mx-root { flex: none; width: 460px; border-right: 1px solid var(--rule); }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
   .mx-root { width: 380px; }
