@@ -12,30 +12,46 @@ A fast, real-time arrivals board for the Washington DC Metro.
 - Clean per-station URLs (e.g. `/stations/dca`, `/stations/dupont-circle`) with short
   aliases for airports and well-known stops.
 
-## Architecture
-Two deployables behind a single domain, joined at Cloudflare's edge:
+## How it works
+One **Cloudflare Worker** serves the whole site:
 
-- **Frontend** (`frontend/`) — React 19 + TypeScript + Vite SPA, deployed to
-  **Firebase Hosting**.
-- **API proxy** (`worker/`) — a **Cloudflare Worker** (TypeScript) that serves a small,
-  normalized JSON API. A **Durable Object** (`WmataCache`, pinned to the US East coast)
-  holds a single globally strongly-consistent snapshot and does the fetching and parsing
-  itself, pre-warmed by cron triggers that RPC into it: predictions (~every 20s via
-  in-handler fan-out), incidents and elevator/escalator status (every 5 min), and the
-  station list plus first/last-train schedules (daily). The refresh work lives inside the
-  DO deliberately: DO invocations get a 30s CPU budget on every plan, while a free-plan
-  cron invocation gets 10ms — enough to await RPCs, not to parse protobuf feeds. One
-  upstream fetch serves every user, so WMATA load stays small and constant (~9,000
-  calls/day, well under WMATA's 50k/day limit) regardless of traffic.
-- **Edge routing** — Cloudflare intercepts `metro.alexr-co.com/api/*` and dispatches to
-  the Worker; all other paths fall through to the Firebase-hosted SPA.
+- **The app** (`src/`): a React 19 + TypeScript single-page app built with Vite and
+  served as the Worker's static assets. Unknown paths like `/stations/dca` get
+  `index.html`, and the app routes them. Security and cache headers are in
+  `public/_headers`.
+- **The API** (`worker/index.ts`): `/api/wmata/*`, a small JSON API over WMATA's
+  feeds. The WMATA key stays on the server.
+- **The cache**: a **Durable Object** (`WmataCache`) holds one shared copy of all
+  WMATA data for every user, pinned to eastern North America. There are no scheduled
+  jobs. When a request finds a piece of data older than its max age, the Durable
+  Object fetches a fresh copy, stores it, and answers. Requests that arrive during a
+  fetch share it.
 
-Endpoints: `/api/wmata/stations`, `/api/wmata/incidents`,
-`/api/wmata/predictions/:codes`, `/api/wmata/station-times/:codes`,
-`/api/wmata/elevator/:codes`. Predictions responses carry an
-`X-Data-Timestamp` header — the epoch-ms time the snapshot was built (its
-minutes-to-arrival values are baked in then), which the frontend uses for its
-"updated Xs ago" label and staleness cutoff instead of trusting fetch time.
+| Data | Max age | Source |
+|---|---|---|
+| Predictions | 5 s | GTFS-RT TripUpdates + VehiclePositions |
+| Incidents | 1 min | `Incidents` |
+| Elevator/escalator outages | 5 min | `ElevatorIncidents` |
+| Stations, first/last trains | 1 day | `jStations`, `jStationTimes` |
+
+So WMATA traffic follows usage: none when nobody has the app open, and at most
+~35,000 calls a day even with someone watching around the clock, under WMATA's
+50,000/day limit. If a fetch fails, the last good copy keeps being served, and the
+app's "updated Xs ago" label shows its real age.
+
+### API
+| Route | Returns |
+|---|---|
+| `/api/wmata/board/:codes` | What the app polls: predictions and incidents, plus `ts` (when the predictions were fetched) and `nextInMs` (when they go stale) |
+| `/api/wmata/stations` | All stations, with address and coordinates |
+| `/api/wmata/incidents` | Current service incidents |
+| `/api/wmata/station-times/:codes` | First/last trains by weekday |
+| `/api/wmata/elevator/:codes` | Elevator/escalator outages |
+| `/api/wmata/health` | Liveness check |
+
+`:codes` is one to eight platform codes, comma-separated (e.g. `A01,C01` for Metro
+Center's two platforms). The app polls `/board` just after `nextInMs`, so each poll
+gets a fresh snapshot.
 
 ### Data sources
 Predictions come from WMATA's **GTFS-Realtime** feeds — a public, binary (protobuf)
@@ -48,74 +64,79 @@ reports the nearest ~3 trains per platform:
 - **VehiclePositions** (`rail-gtfsrt-vehiclepositions.pb`) — supplies each train's car
   count (6 or 8), joined onto its predictions by `trip_id`.
 
-Both feeds are decoded inside the Durable Object with a small, **dependency-free
-protobuf reader** in `worker/src/index.ts` that reads only the handful of fields we
-need — no `.proto` schema compiler and no `protobufjs` dependency. If the GTFS-RT feed
-is ever unavailable, the refresh falls back to WMATA's legacy `GetPrediction` JSON
-endpoint (nearest ~3 trains) so the board never goes blank.
+Both feeds are decoded by a small, **dependency-free protobuf reader** in
+`worker/index.ts` that reads only the handful of fields we need — no `.proto` schema
+compiler and no `protobufjs` dependency. If the GTFS-RT feed is unavailable, the
+Worker falls back to WMATA's legacy `GetPrediction` JSON endpoint (nearest ~3 trains)
+so the board never goes blank.
 
-The **Info tab** draws on the classic JSON endpoints, cached in the same Durable Object:
-station address and coordinates come free from the daily `jStations` fetch; first/last
-trains from a single daily `jStationTimes` call; and elevator/escalator outages from
-`ElevatorIncidents`, refreshed every 5 minutes.
+The **Info tab** uses the classic JSON endpoints: station address and coordinates come
+with the `jStations` list, first/last trains from `jStationTimes`, and outages from
+`ElevatorIncidents`.
 
-## Local development
+## Development
+
+### In GitHub Codespaces (nothing installed on your computer)
+1. For live data, add a Codespaces secret named `WMATA_KEY` at
+   [github.com/settings/codespaces](https://github.com/settings/codespaces) and give it
+   access to this repo. Use a separate WMATA key from production's (e.g. your
+   secondary key), so it can be rotated without touching the live site.
+2. On the repo page: **Code → Codespaces → Create codespace**. Setup runs `npm ci` and
+   writes the secret to `.dev.vars` (gitignored).
+3. Run `npm run dev` and open the forwarded port 5173.
+
+The same setup works locally in VS Code with Docker via the devcontainer
+(`.devcontainer/devcontainer.json`).
+
+### On your own machine
+Needs Node 24.
 ```bash
-npm install                 # root tooling (firebase-tools)
-npm --prefix frontend install
-npm --prefix worker install
-
-npm run dev:frontend        # Vite dev server
-npm run dev:worker          # wrangler dev (Cloudflare Worker)
+npm install
+echo "WMATA_KEY=your-key" > .dev.vars   # optional: live data (gitignored)
+npm run dev                             # app + API on http://localhost:5173
 ```
+`npm run dev` runs the Worker inside the Vite dev server (via `@cloudflare/vite-plugin`)
+in the real Workers runtime, Durable Object included. Without a key, the app still
+loads with its built-in station list, but arrivals and the Info tab can't load.
 
-In dev, Vite proxies `/api` to `wrangler dev` on :8787 (run both commands). For
-local Worker data, put the WMATA key in `worker/.dev.vars` (gitignored):
-`WMATA_KEY=…`. In production the key is a Cloudflare secret (never committed):
-```bash
-cd worker && npx wrangler secret put WMATA_KEY
-```
-
-`VITE_API_BASE` (build-time, optional): points the frontend at an absolute API
-origin (e.g. the workers.dev URL) instead of same-origin `/api/wmata`. If it's
-ever set to a cross-origin host, the CSP in `firebase.json` needs that host
-added to `connect-src`.
-
-Checks — the same ones CI runs before deploying:
-```bash
-npm --prefix frontend run lint
-npm --prefix frontend run build
-npm --prefix worker run typecheck
-npm --prefix worker run test      # vitest: protobuf reader, fuzzy matcher, validation
-```
+### Commands
+| Command | Does |
+|---|---|
+| `npm run dev` | App + API with hot reload |
+| `npm run lint` | ESLint |
+| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation |
+| `npm run build` | Typechecks the app and the Worker, then builds both into `dist/` |
+| `npm run check` | All of the above, as CI runs them |
+| `npm run preview` | Builds and serves the production output locally. It doesn't load `.dev.vars`, so API data calls fail; use it to check the built site and its headers. |
+| `npm run deploy` | Builds and deploys from your machine (see below) |
+| `npm run tail` | Streams logs from the live Worker |
 
 ## Deploy
-**Canonical path: push to `main`.** The `Deploy` GitHub Actions workflow runs
-lint/typecheck/build/tests, then deploys the frontend to Firebase Hosting and
-the Worker to Cloudflare. `npm run deploy` is the manual escape hatch — it does
-the same two deploys from your machine using your local `firebase login` and
-`wrangler login` credentials, but skips the checks.
+**Push to `main`.** The `CI` workflow runs lint, tests and build on every pull request.
+On `main` it then deploys the app and the API together with `wrangler deploy`.
 
-Note on firebase-tools versions: CI pins `firebase-tools@13.35.1` because v14+
-rejects the Workload Identity Federation ADC file ("Failed to authenticate…");
-the root devDependency is v14, which is fine for manual deploys since those use
-interactive login, not WIF.
+`npm run deploy` does the same deploy from your machine using your own
+`npx wrangler login`, but skips the checks.
 
-### CI/CD configuration (GitHub repo settings)
-The `Deploy` workflow needs:
+The Worker's `WMATA_KEY` is a Cloudflare secret, set once and kept across deploys:
+```bash
+npx wrangler secret put WMATA_KEY
+```
 
-| Kind | Name | Purpose |
-|---|---|---|
-| Variable | `WIF_PROVIDER` | Workload Identity Federation provider resource name (Firebase auth) |
-| Variable | `WIF_SERVICE_ACCOUNT` | Service account email the WIF provider impersonates |
-| Secret | `CLOUDFLARE_API_TOKEN` | API token with Workers deploy permission |
-| Secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account id |
+### CI configuration (GitHub repo settings)
+| Secret | Purpose |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | API token that can deploy Workers and manage Workers routes on the zone |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
 
-The Worker's `WMATA_KEY` secret lives in Cloudflare (set once via
-`wrangler secret put`) and persists across deploys — CI never touches it.
-Actions in the workflows are pinned to commit SHAs; bump the SHA and the
-version comment together when updating.
+Actions in the workflow are pinned to commit SHAs; bump the SHA and the version
+comment together when updating.
+
+### Domain
+The Worker's route (`metro.alexr-co.com/*` in `wrangler.toml`) sends every request
+for the domain to it. The DNS record must stay **Proxied** (orange cloud) in
+Cloudflare; whatever origin it points at is never contacted.
 
 ## Tech
-React 19 · TypeScript · Vite · Cloudflare Workers + Durable Objects · Firebase Hosting ·
+React 19 · TypeScript · Vite · Cloudflare Workers (static assets + Durable Objects) ·
 WMATA GTFS-Realtime (protobuf)

@@ -3,8 +3,8 @@
 //
 // Live data: add a Codespaces secret named WMATA_KEY (github.com/settings/codespaces)
 // with access to this repo. On each start it's written to .dev.vars
-// (gitignored), which `npm run dev` reads. Without it the app falls back to
-// demo data.
+// (gitignored), which `npm run dev` reads. Without it the app loads, but
+// arrivals can't.
 {
   "name": "simple-metro",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
