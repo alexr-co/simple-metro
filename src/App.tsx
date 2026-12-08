@@ -59,22 +59,28 @@ const nowSecond = {
 const useNowSecond = () =>
   useSyncExternalStore(nowSecond.subscribe, nowSecond.getSnapshot);
 
-// Data younger than this reads as "updated just now". The board normally
-// polls every ~6s, so data is at most ~7s old when healthy; the seconds count
-// only appears once updates are actually running late.
-const JUST_NOW_SEC = 10;
+// The "updated Xs ago" label only appears once data is at least this old.
+// The board normally polls every ~6s, so data is at most ~7s old when
+// healthy, and the status label next to it ("Live") already says so.
+const SHOW_AGE_AFTER_SEC = 10;
 
-// "updated Xs ago" label. Isolated so its 1s ticker re-renders only this
-// span, not the whole board.
-function UpdatedAgo({ updatedAt, failing }: { updatedAt: number | null; failing: boolean }) {
+// "· updated Xs ago", shown only when updates are running late. Hidden while
+// data is fresh, and before any data has loaded (the status label covers
+// both). Isolated so its 1s ticker re-renders only this span, not the board.
+function UpdatedAgo({ updatedAt }: { updatedAt: number | null }) {
   const nowSec = useNowSecond();
-  const elapsed = updatedAt == null ? null : Math.max(0, nowSec - Math.floor(updatedAt / 1000));
-  const text =
-    elapsed == null ? (failing ? 'no data' : 'updating…')
-    : elapsed < JUST_NOW_SEC ? 'updated just now'
-    : elapsed < 60  ? `updated ${elapsed}s ago`
+  if (updatedAt == null) return null;
+  const elapsed = Math.max(0, nowSec - Math.floor(updatedAt / 1000));
+  if (elapsed < SHOW_AGE_AFTER_SEC) return null;
+  const text = elapsed < 60
+    ? `updated ${elapsed}s ago`
     : `updated ${Math.floor(elapsed / 60)}m ago`;
-  return <span className="mx-ago">{text}</span>;
+  return (
+    <>
+      <span className="mx-livesep">·</span>
+      <span className="mx-ago">{text}</span>
+    </>
+  );
 }
 
 // ── Info-tab time helpers ─────────────────────────────────────
@@ -815,8 +821,7 @@ export default function App() {
             <span className="mx-doticon"><span className={'mx-dot ' + status} /></span>
             <span className="mx-srclabel">{STATUS_LABEL[status]}</span>
           </button>
-          <span className="mx-livesep">·</span>
-          <UpdatedAgo updatedAt={updatedAt} failing={failing} />
+          <UpdatedAgo updatedAt={updatedAt} />
           <button className="mx-refresh" onClick={refresh} aria-label="Refresh now">
             <svg key={spin} width="15" height="15" viewBox="0 0 16 16" fill="none">
               <path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.95" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
