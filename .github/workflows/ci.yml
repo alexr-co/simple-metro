@@ -34,6 +34,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # The map data is generated; fail if it was edited by hand or not regenerated.
+      - name: Check the generated map is up to date
+        run: python3 scripts/system-map/build.py && git diff --exit-code src/lib/system-map.ts
       # Typechecks the app and the Worker, then builds both.
       - run: npm run build
 
