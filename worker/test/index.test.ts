@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   parseCodes, subPath, stationCode,
   parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains,
-  fuzzyMatch, buildFuzzyIndex, adaptStations, nextBeat,
+  fuzzyMatch, buildFuzzyIndex, adaptStations,
   type GtfsTrip, type Station,
-} from '../src/index';
+} from '../index';
 
 /* ── mini protobuf encoder ───────────────────────────────────────────────────
-   Builds real wire-format bytes so the hand-rolled reader in src/index.ts is
+   Builds real wire-format bytes so the hand-rolled reader in worker/index.ts is
    tested against the actual encoding, not against itself. */
 function varint(n: number): number[] {
   const out: number[] = [];
@@ -205,11 +205,17 @@ describe('parseCodes', () => {
 });
 
 describe('subPath', () => {
-  it('serves the same route via the custom-domain and workers.dev prefixes', () => {
+  it('returns the route under /api/wmata', () => {
     expect(subPath('/api/wmata/stations')).toBe('stations');
-    expect(subPath('/wmata/predictions/A01')).toBe('predictions/A01');
+    expect(subPath('/api/wmata/board/A01,C01')).toBe('board/A01,C01');
     expect(subPath('/api/wmata/health')).toBe('health');
-    expect(subPath('/wmata/')).toBe('');
+    expect(subPath('/api/wmata/')).toBe('');
+    expect(subPath('/api/wmata')).toBe('');
+  });
+  it('rejects paths outside /api/wmata', () => {
+    expect(subPath('/wmata/stations')).toBeNull();
+    expect(subPath('/api/wmatax')).toBeNull();
+    expect(subPath('/stations/dca')).toBeNull();
   });
 });
 
@@ -238,15 +244,5 @@ describe('adaptStations', () => {
       raw({ Code: 'X99', Name: 'Ghost', LineCode1: 'ZZ' }),   // no valid lines
     ]);
     expect(out.map((s) => s.name)).toEqual(['Mt Vernon Sq']);
-  });
-});
-
-describe('nextBeat', () => {
-  it('rounds up to the next 5s wall-clock boundary', () => {
-    expect(nextBeat(1_000_001_000)).toBe(1_000_005_000);
-    expect(nextBeat(1_000_004_999)).toBe(1_000_005_000);
-  });
-  it('moves a full interval ahead when already on a boundary', () => {
-    expect(nextBeat(1_000_000_000)).toBe(1_000_005_000);
   });
 });

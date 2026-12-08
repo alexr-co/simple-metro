@@ -8,9 +8,10 @@ import {
 import * as api from './lib/metro-api';
 import { parseStationSlug, stationFromSlug, stationPath, SLUG_ALIASES } from './lib/urls';
 
-// Board polling. The proxy refreshes its snapshot every ~5s and says when the
-// next one is due (nextInMs); polling POLL_MARGIN_MS after that keeps the board
-// about one refresh behind WMATA at one request per snapshot.
+// Board polling. The proxy's snapshot is good for ~5s, and each response says
+// when it goes stale (nextInMs). The first request after that makes the proxy
+// fetch a fresh one, so polling POLL_MARGIN_MS later gets new data at one
+// request per snapshot.
 const POLL_MARGIN_MS = 1_000;   // slack for jitter in how long a refresh takes
 const POLL_MIN_MS = 1_000;
 const POLL_MAX_MS = 15_000;

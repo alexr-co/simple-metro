@@ -1,0 +1,26 @@
+// Dev environment for GitHub Codespaces (or any devcontainer host, e.g.
+// VS Code + Docker). Everything installs inside the container.
+//
+// Live data: add a Codespaces secret named WMATA_KEY (github.com/settings/codespaces)
+// with access to this repo. On each start it's written to .dev.vars
+// (gitignored), which `npm run dev` reads. Without it the app loads, but
+// arrivals can't.
+{
+  "name": "simple-metro",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
+  // Lets `gh codespace ssh` connect, for working from a local terminal.
+  "features": {
+    "ghcr.io/devcontainers/features/sshd:1": {}
+  },
+  "postCreateCommand": "npm ci",
+  "postStartCommand": "if [ -n \"$WMATA_KEY\" ]; then printf 'WMATA_KEY=%s\\n' \"$WMATA_KEY\" > .dev.vars; fi",
+  "forwardPorts": [5173],
+  "portsAttributes": {
+    "5173": { "label": "Simple Metro (npm run dev)" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint"]
+    }
+  }
+}
