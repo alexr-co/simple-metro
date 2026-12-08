@@ -28,6 +28,12 @@ class_name = "WmataCache"
 tag = "v1"
 new_sqlite_classes = ["WmataCache"]
 
+# No scheduled jobs: data is fetched when requests find it stale. The empty
+# list is deliberate. If [triggers] is left out, wrangler keeps whatever cron
+# triggers the deployed Worker already has instead of removing them.
+[triggers]
+crons = []
+
 # WMATA_KEY is a secret: `npx wrangler secret put WMATA_KEY` in production,
 # .dev.vars (gitignored) locally.
 
