@@ -160,6 +160,7 @@ def emit(path):
         markers=J(markers),labels=J(labels),lat=J(lat))
     import geo
     pairs=[((ll[c][1],ll[c][0]),(v[1],v[2])) for c,v in sorted(ST.items()) if c in ll]
+    pairs+=[((lon,lat),xy) for (lat,lon),xy in GEO_PINS]
     pad=450   # past the view, so zoomed-out and panned edges are still filled
     backdrop=geo.backdrop(pairs,(x0-pad,y0-pad,x1+pad,y1+pad))
     backdrop.update(places=[{'text':t,'x':x,'y':y} for t,x,y in PLACES],
