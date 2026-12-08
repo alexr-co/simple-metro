@@ -33,6 +33,7 @@ const FAR_LABEL_PX = 8;        // …at this on-screen size
 const LABEL_SIZE = 10.5;       // map units, as laid out by the generator
 const CHAR_W = 0.66;           // JetBrains Mono advance, as a fraction of font size
 const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
+const RESIZE_SETTLE_MS = 200;  // a resize counts as over after this long without changes
 
 // Half the size of each station marker, to place alert badges beside it.
 const EXTENT = new Map(MARKERS.map((m) => [m.id, m.kind === 'pill' ? m.len / 2 : m.r]));
@@ -78,15 +79,24 @@ export default function SystemMap({
   onSelect: (id: string | null) => void;
   dark: boolean;
 }) {
-  // Stage size, for the zoom scale.
+  // Stage size, for the zoom scale. While the window is being resized the
+  // view follows the size directly: gliding there (the transition used for
+  // zooming and switching stations) would restart every frame and wobble.
   const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [resizing, setResizing] = useState(false);
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const ro = new ResizeObserver(([e]) => {
+      setSize({ w: e.contentRect.width, h: e.contentRect.height });
+      setResizing(true);
+      clearTimeout(settle);
+      settle = setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
+    });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); clearTimeout(settle); };
   }, []);
 
   const [zoom, setZoomState] = useState(savedZoom);
@@ -173,9 +183,10 @@ export default function SystemMap({
         </div>
       </div>
 
-      <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '')} ref={stageRef}>
+      <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '') + (resizing ? ' resizing' : '')}
+           ref={stageRef}>
         {size.w > 0 && (
-          <svg width={size.w} height={size.h} onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+          <svg width="100%" height="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                onPointerUp={endDrag} onPointerCancel={endDrag}
                role="group" aria-label={`Map of Metro lines centred on ${nameOf(station)}`}>
             <g className="mx-view" style={{

@@ -594,7 +594,7 @@ body {
 .mx-stage.dragging { cursor: grabbing; }
 .mx-stage svg { position: absolute; inset: 0; display: block; }
 .mx-view { transition: transform 0.45s ease; }
-.mx-stage.dragging .mx-view { transition: none; }
+.mx-stage.dragging .mx-view, .mx-stage.resizing .mx-view { transition: none; }
 
 .mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5; stroke-dasharray: 6 5; stroke-linejoin: round; }
 .mx-backdrop .park { fill: none; stroke: var(--park); stroke-linecap: round; stroke-linejoin: round; }
