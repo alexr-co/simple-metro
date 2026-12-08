@@ -16,8 +16,9 @@ export interface MapTrain {
 type Status = 'loading' | 'live' | 'reconnecting' | 'error';
 
 // Zoom levels as how many map units fit across the map. The first shows the
-// whole system; the default matches the original desktop design.
-const ZOOM_WIDTHS = [VIEW.w, 1500, 1000, 700, 480];
+// whole system, with room for the end-of-line labels; the default matches the
+// original desktop design.
+const ZOOM_WIDTHS = [VIEW.w * 1.18, 1500, 1000, 700, 480];
 const DEFAULT_ZOOM = 3;
 const LS_ZOOM = 'simply-wmata.mapzoom';
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
@@ -27,10 +28,25 @@ const GLOW: Record<LineCode, string> = {
 };
 const TRAIN_R = 6.5;          // map units, at the default zoom and closer
 const MIN_TRAIN_PX = 4.5;     // …but never smaller than this on screen
-const LABELS_MIN_SCALE = 0.75; // below this, only end-of-line labels are drawn
+const LABELS_MIN_SCALE = 0.75; // below this, only end-of-line labels are drawn…
+const FAR_LABEL_PX = 8;        // …at this on-screen size
+const LABEL_SIZE = 10.5;       // map units, as laid out by the generator
+const CHAR_W = 0.66;           // JetBrains Mono advance, as a fraction of font size
+const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
 
 // Half the size of each station marker, to place alert badges beside it.
 const EXTENT = new Map(MARKERS.map((m) => [m.id, m.kind === 'pill' ? m.len / 2 : m.r]));
+// Badge corners for each station (alert first, then elevator), away from its label.
+const BADGE_CORNERS = new Map(LABELS.map((lb) => {
+  const m = STATION_XY.get(lb.id)!;
+  const w = Math.max(...lb.lines.map((l) => l.length)) * LABEL_SIZE * CHAR_W;
+  const lx = lb.anchor === 'start' ? lb.x + w / 2 : lb.anchor === 'end' ? lb.x - w / 2 : lb.x;
+  const ly = lb.y - 4 + (lb.lines.length - 1) * 6.5;
+  const corners: [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  corners.sort((a, b) => Math.hypot(m.x + b[0] * 12 - lx, m.y + b[1] * 12 - ly)
+    - Math.hypot(m.x + a[0] * 12 - lx, m.y + a[1] * 12 - ly));
+  return [lb.id, corners] as const;
+}));
 
 function savedZoom(): number {
   const z = Number(localStorage.getItem(LS_ZOOM));
@@ -182,10 +198,15 @@ export default function SystemMap({
               </g>
               <g className="mx-labels" aria-hidden="true">
                 {LABELS.filter((lb) => showLabels || lb.terminal).map((lb) => {
-                  const fs = showLabels ? 10.5 : 9 / k;
+                  // Zoomed out, labels grow to stay readable, and so does
+                  // their gap from the station.
+                  const fs = showLabels ? LABEL_SIZE : FAR_LABEL_PX / k;
+                  const g = fs / LABEL_SIZE;
+                  const m = STATION_XY.get(lb.id)!;
+                  const x = m.x + (lb.x - m.x) * g, y = m.y + (lb.y - m.y) * g;
                   return (
-                    <text key={lb.id} x={lb.x} y={lb.y} textAnchor={lb.anchor} fontSize={fs}>
-                      {lb.lines.map((ln, i) => <tspan key={i} x={lb.x} dy={i === 0 ? 0 : fs * 1.24}>{ln}</tspan>)}
+                    <text key={lb.id} x={x} y={y} textAnchor={lb.anchor} fontSize={fs}>
+                      {lb.lines.map((ln, i) => <tspan key={i} x={x} dy={i === 0 ? 0 : fs * 1.24}>{ln}</tspan>)}
                     </text>
                   );
                 })}
@@ -195,8 +216,9 @@ export default function SystemMap({
                 {[...alertStations].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const e = (EXTENT.get(id) ?? 6) + 6 * f;
+                  const [dx, dy] = BADGE_CORNERS.get(id)![0];
                   return (
-                    <g key={'a' + id} transform={`translate(${xy.x - e} ${xy.y - e}) scale(${f})`} className="mx-alertmark">
+                    <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
                       <title>{`Service alert: ${nameOf(id)}`}</title>
                       <path d="M0 -7.5L8 6.5H-8Z" className="tri" />
                       <path d="M0 -2.5V2M0 4.2V4.3" className="bang" />
@@ -206,8 +228,9 @@ export default function SystemMap({
                 {[...outageIds].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const e = (EXTENT.get(id) ?? 6) + 6 * f;
+                  const [dx, dy] = BADGE_CORNERS.get(id)![alertStations.has(id) ? 1 : 0];
                   return (
-                    <g key={'e' + id} transform={`translate(${xy.x + e} ${xy.y - e}) scale(${f})`} className="mx-outmark">
+                    <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">
                       <title>{`Elevator out at ${nameOf(id)}: ${outageText(id)}`}</title>
                       <rect x={-7} y={-7} width={14} height={14} rx={3} />
                       <path d="M0 -5L3.5 -1.5H-3.5ZM0 5L-3.5 1.5H3.5Z" />
@@ -246,7 +269,7 @@ export default function SystemMap({
                     : `drop-shadow(0 0.8px 1.5px rgba(22,20,13,0.4)) drop-shadow(0 0 6px rgba(${GLOW[v.line]},0.4))`;
                   const dim = focusLine && v.line !== focusLine;
                   // Tag on the right of the train, or the left near the right edge.
-                  const tagW = Math.max(line1.length, where.length) * 6.7 + 22;
+                  const tagW = Math.max(line1.length, where.length) * TAG_CHAR_PX + 22;
                   const screenX = (x - cx) * k + size.w / 2;
                   const flip = screenX + (r + 10) * k + tagW > size.w - 12;
                   const toggle = () => onSelect(isSel ? null : v.id);
