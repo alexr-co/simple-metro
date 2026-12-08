@@ -1,28 +1,22 @@
-/* WMATA proxy on Cloudflare Workers.
+/* WMATA proxy API, served under /api/wmata/* by the same Worker that serves
+ * the React app's static files (see wrangler.toml).
  *
- * Predictions refresh every 5s on a self-rescheduling alarm inside the
- *   WmataCache Durable Object — cron's 1-minute granularity can't go faster.
- *   scheduled() runs three crons: a once-a-minute watchdog that re-arms that
- *   alarm if it ever lapses, incidents/elevators (every 5 min), and stations
- *   (daily). The fetch-and-parse work runs *inside* the DO (RPC'd from
- *   here) — DO invocations get a 30s CPU budget on every plan, while a
- *   free-plan cron invocation gets 10ms, which parsing the GTFS-RT protobuf
- *   feeds blows through. Predictions come from WMATA's
- *   GTFS-Realtime TripUpdates feed — the same engine wmata.com uses — which
- *   gives real predicted arrival times for every upcoming train at every
- *   platform (not just the nearest ~3 like the legacy GetPrediction endpoint).
- *   GetPrediction is kept only as a fallback if the GTFS-RT feed is
- *   unavailable. One WMATA call of each kind serves every station, so upstream
- *   load is constant regardless of users.
+ * All WMATA data lives in one Durable Object (WmataCache), shared by every
+ * user. Nothing runs on a schedule: when a request finds a piece of data
+ * missing or older than its max age, the DO fetches it from WMATA, stores
+ * it, and answers. Concurrent requests share a single fetch, so WMATA sees
+ * at most one call per data kind per max age, and none when nobody is using
+ * the app.
  *
- * fetch() — serves /api/wmata/{board,stations,incidents,predictions}/… by
- *   reading from the DO (strongly consistent globally — no per-POP 60s
- *   propagation lag like KV had). Predictions are filtered per request to
- *   the codes the caller asked for. /board/:codes is what the frontend polls:
- *   predictions + incidents in one request, plus when the next snapshot is
- *   due so clients can poll in step with the refresh loop. If the DO is empty (just after first
- *   deploy), each route falls back to a direct WMATA fetch so users never
- *   see no data.
+ * Predictions come from WMATA's GTFS-Realtime TripUpdates feed (the same one
+ * wmata.com uses), which has real predicted arrival times for every upcoming
+ * train at every platform, not just the nearest ~3 like the legacy
+ * GetPrediction endpoint. GetPrediction is kept only as a fallback if the
+ * GTFS-RT feed is unavailable.
+ *
+ * Routes: /board/:codes (what the app polls: predictions + incidents in one
+ * request), /stations, /incidents, /station-times/:codes, /elevator/:codes,
+ * /health.
  */
 
 import { DurableObject } from 'cloudflare:workers';
@@ -32,7 +26,7 @@ interface Env {
   WMATA_KEY: string;
 }
 
-// ── domain types (shape matches frontend/src/lib/metro-data.ts) ──────────────
+// ── domain types (shape matches src/lib/metro-data.ts) ───────────────────────
 type LineCode = 'RD' | 'OR' | 'SV' | 'BL' | 'YL' | 'GR';
 const VALID_LINES: readonly LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const isValidLine = (s: unknown): s is LineCode =>
@@ -52,35 +46,35 @@ interface Train {
   group: string;
   loc: string;
 }
-// Prediction rows plus the epoch-ms time the snapshot was built. `min` values
-// are baked in at build time, so clients need `ts` (surfaced as the
-// X-Data-Timestamp header) to tell "fetched just now" from "generated just now".
-// `nextTs` is when the following snapshot should land, so clients can time
-// their next poll to just after it instead of polling on a blind interval.
-interface PredictionsSnapshot { trains: Train[]; ts: number; nextTs: number }
 interface Incident { lines: LineCode[]; type: string; text: string }
-// Everything the arrivals board needs in one round trip. `nextInMs` is
-// relative (computed in the DO at read time) so client clock skew can't
-// throw off poll timing.
+// Everything the arrivals board needs in one round trip. `ts` is when the
+// predictions were fetched (their `min` values are baked in then), so it's
+// the honest "updated" time. `nextInMs` is how long until they go stale;
+// it's relative (computed at read time) so client clock skew can't throw off
+// poll timing.
 interface Board { trains: Train[]; incidents: Incident[]; ts: number; nextInMs: number }
 
-// ── predictions refresh loop ────────────────────────────────────────────────
-// WMATA regenerates its rail GTFS-RT feeds about every 5s (measured Oct 2026:
-// median gap 5s for both TripUpdates and VehiclePositions), so pulling faster
-// gains nothing. Beats land on wall-clock multiples of the interval, so the
-// schedule is stateless — it survives the DO being evicted between alarms —
-// and can't drift.
-const REFRESH_INTERVAL_MS = 5_000;
-function nextBeat(now: number): number {
-  return (Math.floor(now / REFRESH_INTERVAL_MS) + 1) * REFRESH_INTERVAL_MS;
-}
-// A snapshot (or pending alarm) this far behind means the loop has stalled —
-// or never started, e.g. under `wrangler dev`, where crons don't fire. Reads
-// re-arm it, alongside the once-a-minute cron watchdog.
-const LOOP_STALL_MS = 3 * REFRESH_INTERVAL_MS;
+// ── cache freshness ─────────────────────────────────────────────────────────
+// How old each stored piece of data may be before the next request for it
+// fetches a fresh copy. Predictions: WMATA regenerates its rail GTFS-RT feeds
+// about every 5s (measured Oct 2026: median gap 5s for both TripUpdates and
+// VehiclePositions), so anything fresher gains nothing.
+const MAX_AGE_MS = {
+  predictions: 5_000,
+  incidents: 60_000,
+  elevator: 5 * 60_000,
+  stations: 24 * 60 * 60_000,
+  stationtimes: 24 * 60 * 60_000,
+} as const;
+type CacheKey = keyof typeof MAX_AGE_MS;
+// After a failed fetch, keep serving the last good copy and wait this long
+// before asking WMATA again, so an outage doesn't turn every request into a
+// retry.
+const RETRY_AFTER_FAILURE_MS = 5_000;
+// A stored value and the epoch-ms time it was fetched.
+interface Cached<T> { value: T; ts: number }
 
-// Info-tab data. Both are near-static and cached in the DO (station times daily,
-// elevator/escalator outages every 5 min alongside incidents).
+// Info-tab data: first/last train times and elevator/escalator outages.
 type Weekday = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
 const WEEKDAYS: readonly Weekday[] =
   ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -97,7 +91,7 @@ interface ElevatorOutage {
 }
 
 // ── per-code subset helpers ──────────────────────────────────────────────────
-// Used inside the DO's get and refresh methods, so filtering happens before
+// Used inside the DO's get methods, so filtering happens before
 // the RPC response leaves it — a few KB per request instead of the full
 // ~85 KiB snapshot.
 function filterTrains(all: Train[], codes: string[]): Train[] {
@@ -114,125 +108,127 @@ function subsetStationTimes(all: StationTimes, codes: string[]): StationTimes {
   return subset;
 }
 
-// ── Durable Object: the single source of truth for the cached snapshot. ─────
-// One global instance (named "global"), pinned to East-Coast North America
-// because users + WMATA's infrastructure both live there. Reads are strongly
-// consistent across every Cloudflare POP — no eventual consistency window.
-// The get methods take optional station codes and filter inside the DO, so a
-// typical request transfers only the caller's stations, not the whole system.
+// ── Durable Object: the single shared cache of WMATA data. ──────────────────
+// One global instance (named "global"), pinned to eastern North America
+// because DC users and WMATA's servers both live there. Every Cloudflare
+// location reads the same copy, so all users see the same data.
 //
-// The refresh methods live here too, not in the Worker: fetching and parsing
-// the WMATA feeds is the CPU-heavy part of the pipeline (two protobuf feeds
-// per predictions refresh), and DO invocations get a 30s CPU budget on every
-// plan, while a free-plan cron invocation gets 10ms — enough to await these
-// RPCs, not to do the parsing itself.
+// The get methods take station codes and filter inside the DO, so a typical
+// request transfers only the caller's stations, not the whole system. The
+// WMATA fetching and protobuf parsing happen in here too, which keeps them to
+// one place no matter how many requests arrive at once.
 export class WmataCache extends DurableObject<Env> {
-  // In-flight predictions refresh, so an alarm and a cold-read refresh that
-  // overlap share one WMATA fetch instead of racing two.
-  private inflight?: Promise<PredictionsSnapshot>;
+  // In-flight fetches by key, so concurrent requests for stale data share one.
+  private inflight = new Map<CacheKey, Promise<Cached<unknown>>>();
+  // When each key's last fetch failed, for RETRY_AFTER_FAILURE_MS.
+  private failedAt = new Map<CacheKey, number>();
 
-  // The refresh loop: each alarm re-arms the next beat *before* refreshing,
-  // so a failed or slow refresh can't break the chain. Errors are caught
-  // rather than thrown — a throw would trigger the runtime's backoff retries,
-  // which would knock the loop off its beat.
-  async alarm(): Promise<void> {
-    await this.ctx.storage.setAlarm(nextBeat(Date.now()));
-    try {
-      await this.refreshSnapshot();
-    } catch (e) {
-      console.error('predictions refresh failed', e);
-    }
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Cleanup from the old scheduled-refresh design: cancel its self-renewing
+    // 5s alarm and drop the keys it stored data under. Both are cheap no-ops
+    // once done; this can be removed after one deploy has run it.
+    ctx.blockConcurrencyWhile(async () => {
+      await ctx.storage.deleteAlarm();
+      await ctx.storage.delete([
+        'predictions', 'predictions:all', 'predictions:ts',
+        'incidents', 'stations', 'stationtimes', 'elevator',
+      ]);
+    });
   }
 
-  // Arms the alarm loop unless it's already pending and on time. Called by the
-  // once-a-minute cron watchdog and by reads that find a stale snapshot.
-  async ensureRefreshLoop(): Promise<void> {
-    const at = await this.ctx.storage.getAlarm();
-    if (at != null && at > Date.now() - LOOP_STALL_MS) return;
-    await this.ctx.storage.setAlarm(nextBeat(Date.now()));
-    // One-time cleanup: the cron-era snapshot lived under two keys.
-    await this.ctx.storage.delete(['predictions:all', 'predictions:ts']);
-  }
-
-  async getPredictions(codes?: string[]): Promise<PredictionsSnapshot | undefined> {
-    const snap = await this.ctx.storage.get<PredictionsSnapshot>('predictions');
-    if (!snap) return undefined;
-    if (Date.now() - snap.ts > LOOP_STALL_MS) await this.ensureRefreshLoop();
-    return { ...snap, trains: codes ? filterTrains(snap.trains, codes) : snap.trains };
-  }
-
-  // One DO round trip for the arrivals board. A cold DO (first deploy) builds
-  // the snapshot inline; incidents are best-effort, as they were client-side.
   async getBoard(codes: string[]): Promise<Board> {
-    const stored = await this.ctx.storage.get(['predictions', 'incidents']);
-    let snap = stored.get('predictions') as PredictionsSnapshot | undefined;
-    if (!snap) {
-      snap = await this.refreshSnapshot();
-      await this.ensureRefreshLoop();
-    } else if (Date.now() - snap.ts > LOOP_STALL_MS) {
-      await this.ensureRefreshLoop();
-    }
-    const incidents = (stored.get('incidents') as Incident[] | undefined)
-      ?? await this.refreshIncidents().catch(() => []);
+    // Incidents are best-effort: the board still works without them.
+    const [predictions, incidents] = await Promise.all([
+      this.load('predictions', () => this.fetchPredictions()),
+      this.load('incidents', () => fetchIncidents(this.env))
+        .then((c) => c.value, () => [] as Incident[]),
+    ]);
     return {
-      trains: filterTrains(snap.trains, codes),
+      trains: filterTrains(predictions.value, codes),
       incidents,
-      ts: snap.ts,
-      nextInMs: Math.max(0, snap.nextTs - Date.now()),
+      ts: predictions.ts,
+      nextInMs: Math.max(0, predictions.ts + MAX_AGE_MS.predictions - Date.now()),
     };
   }
-  async getIncidents(): Promise<Incident[] | undefined> {
-    return this.ctx.storage.get<Incident[]>('incidents');
+  async getStations(): Promise<Station[]> {
+    return applyNameOverrides((await this.stations()).value);
   }
-  async getStations(): Promise<Station[] | undefined> {
-    return this.ctx.storage.get<Station[]>('stations');
+  async getIncidents(): Promise<Incident[]> {
+    return (await this.load('incidents', () => fetchIncidents(this.env))).value;
   }
-  async getStationTimes(codes?: string[]): Promise<StationTimes | undefined> {
-    const all = await this.ctx.storage.get<StationTimes>('stationtimes');
-    return all && codes ? subsetStationTimes(all, codes) : all;
+  async getStationTimes(codes: string[]): Promise<StationTimes> {
+    const all = await this.load('stationtimes',
+      async () => fetchStationTimes(this.env, await this.codeToName()));
+    return subsetStationTimes(all.value, codes);
   }
-  async getElevator(codes?: string[]): Promise<ElevatorOutage[] | undefined> {
-    const all = await this.ctx.storage.get<ElevatorOutage[]>('elevator');
-    return all && codes ? filterElevator(all, codes) : all;
-  }
-
-  // Cold-DO path for the legacy /predictions route: returns the subset for
-  // `codes` so it gets its data in one round trip.
-  async refreshPredictions(codes?: string[]): Promise<Train[]> {
-    const snap = await this.refreshSnapshot();
-    return codes ? filterTrains(snap.trains, codes) : [];
+  async getElevator(codes: string[]): Promise<ElevatorOutage[]> {
+    const all = await this.load('elevator', () => fetchElevator(this.env));
+    return filterElevator(all.value, codes);
   }
 
-  refreshSnapshot(): Promise<PredictionsSnapshot> {
-    this.inflight ??= this.buildSnapshot().finally(() => { this.inflight = undefined; });
-    return this.inflight;
+  // Returns the stored copy of `key` if it's younger than its max age;
+  // otherwise fetches a fresh one. If that fails, serves the stored copy
+  // however old it is, and only throws when there's nothing stored at all.
+  private async load<T>(key: CacheKey, fetcher: () => Promise<T>): Promise<Cached<T>> {
+    const stored = await this.ctx.storage.get<Cached<T>>(`cache:${key}`);
+    const now = Date.now();
+    if (stored && now - stored.ts < MAX_AGE_MS[key]) return stored;
+    if (stored && now - (this.failedAt.get(key) ?? 0) < RETRY_AFTER_FAILURE_MS) return stored;
+    try {
+      return await this.refresh(key, fetcher);
+    } catch (e) {
+      console.error(`${key} fetch failed`, e);
+      if (stored) return stored;
+      throw e;
+    }
   }
 
-  // Fetch GTFS-RT (fallback: legacy GetPrediction) and store the snapshot as
-  // one key — one row written per refresh. `nextTs` assumes the next refresh
-  // starts on the next beat and takes as long as this one did.
-  private async buildSnapshot(): Promise<PredictionsSnapshot> {
-    const start = Date.now();
-    // codeToName maps a destination station code → canonical name (for the
-    // GTFS-RT dest column). If stations is cold, refresh it once on the way
-    // through. The fuzzy index is only needed on the GetPrediction fallback
-    // path, so it's built there (in the catch), not on every refresh.
-    const codeToName = new Map<string, string>();
+  private refresh<T>(key: CacheKey, fetcher: () => Promise<T>): Promise<Cached<T>> {
+    const existing = this.inflight.get(key) as Promise<Cached<T>> | undefined;
+    if (existing) return existing;
+    const p = (async () => {
+      try {
+        const entry: Cached<T> = { value: await fetcher(), ts: Date.now() };
+        await this.ctx.storage.put(`cache:${key}`, entry);
+        this.failedAt.delete(key);
+        return entry;
+      } catch (e) {
+        this.failedAt.set(key, Date.now());
+        throw e;
+      }
+    })().finally(() => this.inflight.delete(key));
+    this.inflight.set(key, p);
+    return p;
+  }
+
+  private stations(): Promise<Cached<Station[]>> {
+    return this.load('stations', () => fetchStations(this.env));
+  }
+  // Station code → canonical name, used to fill in destination names.
+  private async codeToName(): Promise<Map<string, string>> {
+    const map = new Map<string, string>();
+    for (const s of applyNameOverrides((await this.stations()).value)) {
+      for (const code of s.codes) map.set(code, s.name);
+    }
+    return map;
+  }
+
+  // GTFS-RT TripUpdates (real predictions, full horizon, all trains), with
+  // the legacy GetPrediction endpoint (nearest ~3 per platform) as a fallback
+  // so the board never goes blank if the protobuf feed hiccups.
+  private async fetchPredictions(): Promise<Train[]> {
+    // Destination names resolve against the station list. If it's
+    // unavailable, predictions are still served with WMATA's raw names.
+    let codeToName = new Map<string, string>();
     let stationsForFuzzy: Station[] = [];
     try {
-      const cached = await this.ctx.storage.get<Station[]>('stations');
-      const stations = applyNameOverrides(
-        (cached && cached.length > 0) ? cached : await this.refreshStations());
-      for (const s of stations) for (const code of s.codes) codeToName.set(code, s.name);
-      stationsForFuzzy = stations;
+      stationsForFuzzy = applyNameOverrides((await this.stations()).value);
+      codeToName = await this.codeToName();
     } catch (e) {
       console.warn('stations unavailable for prediction enrichment; keeping raw dest', e);
     }
 
-    // Primary: GTFS-RT TripUpdates (real predictions, full horizon, all
-    // trains). Fallback: legacy GetPrediction (nearest ~3 per platform) so the
-    // board never goes blank if the protobuf feed hiccups.
-    let trains: Train[];
     try {
       // Car counts (VehiclePositions) are a best-effort side channel: if that
       // feed fails we still serve predictions, just without the "N car" line.
@@ -244,44 +240,13 @@ export class WmataCache extends DurableObject<Env> {
         }),
       ]);
       if (trips.length === 0) throw new Error('empty tripupdates feed');
-      trains = tripsToTrains(trips, Date.now() / 1000, codeToName, carsByTrip);
+      return tripsToTrains(trips, Date.now() / 1000, codeToName, carsByTrip);
     } catch (e) {
       console.warn('gtfs-rt tripupdates failed; falling back to GetPrediction', e);
-      trains = enrichPredictions(
+      // The fuzzy index is only needed on this path, so it's built here.
+      return enrichPredictions(
         await fetchAllPredictions(this.env), codeToName, buildFuzzyIndex(stationsForFuzzy));
     }
-
-    const ts = Date.now();
-    const snap: PredictionsSnapshot = { trains, ts, nextTs: nextBeat(start) + (ts - start) };
-    await this.ctx.storage.put('predictions', snap);
-    return snap;
-  }
-  async refreshIncidents(): Promise<Incident[]> {
-    const incidents = await fetchIncidents(this.env);
-    await this.ctx.storage.put('incidents', incidents);
-    return incidents;
-  }
-  async refreshStations(): Promise<Station[]> {
-    const stations = await fetchStations(this.env);
-    await this.ctx.storage.put('stations', stations);
-    return stations;
-  }
-  async refreshStationTimes(codes?: string[]): Promise<StationTimes> {
-    // Destination codes resolve against the station list; refresh it first if
-    // this DO has never seen one.
-    const cached = await this.ctx.storage.get<Station[]>('stations');
-    const stations = applyNameOverrides(
-      (cached && cached.length > 0) ? cached : await this.refreshStations());
-    const codeToName = new Map<string, string>();
-    for (const s of stations) for (const code of s.codes) codeToName.set(code, s.name);
-    const times = await fetchStationTimes(this.env, codeToName);
-    await this.ctx.storage.put('stationtimes', times);
-    return codes ? subsetStationTimes(times, codes) : times;
-  }
-  async refreshElevator(codes?: string[]): Promise<ElevatorOutage[]> {
-    const outages = await fetchElevator(this.env);
-    await this.ctx.storage.put('elevator', outages);
-    return codes ? filterElevator(outages, codes) : outages;
   }
 }
 
@@ -321,10 +286,10 @@ const NAME_OVERRIDES_BY_CODE: Record<string, string> = {
 };
 
 // Re-apply the code-keyed overrides to an already-adapted station list.
-// adaptStations applies them when it builds the snapshot, but the Durable Object
-// snapshot is only rebuilt on the daily cron — so a newly deployed override
-// wouldn't reach users for up to a day. Re-applying on the read path lets an
-// override change take effect immediately against whatever snapshot is cached.
+// adaptStations applies them when it fetches the list, but the stored list is
+// only refetched once a day — so a newly deployed override wouldn't reach
+// users for up to a day. Re-applying on the read path lets an override change
+// take effect immediately against whatever list is cached.
 // Idempotent: on a fresh snapshot the names already match, so it's a no-op.
 function applyNameOverrides(stations: Station[]): Station[] {
   return stations.map((s) => {
@@ -862,22 +827,6 @@ function enrichPredictions(
   });
 }
 
-// ── cold-DO refresh dedupe ──────────────────────────────────────────────────
-// The fetch handlers fall back to a DO refresh RPC when the DO is empty
-// (first deploy, migration). Without a guard, a burst of concurrent requests
-// in that window would each trigger a WMATA fetch inside the DO. Deduping per
-// isolate collapses the burst at each POP to one refresh per kind; the DO's
-// alarm loop and the cron pre-warms (which repopulate it within seconds to a
-// minute) cover the rest. /board dedupes inside the DO instead.
-const inflightRefresh = new Map<string, Promise<unknown>>();
-function dedupeRefresh<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const existing = inflightRefresh.get(key) as Promise<T> | undefined;
-  if (existing) return existing;
-  const p = fn().finally(() => inflightRefresh.delete(key));
-  inflightRefresh.set(key, p);
-  return p;
-}
-
 // ── request validation ──────────────────────────────────────────────────────
 // Codes path segment is `A01` or `A01,C01`. Accept up to 8 codes.
 function parseCodes(seg: string): string[] | null {
@@ -885,14 +834,15 @@ function parseCodes(seg: string): string[] | null {
   return seg.split(',');
 }
 
-// ── response helpers ────────────────────────────────────────────────────────
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-  'Access-Control-Expose-Headers': 'X-Data-Timestamp',
-  'Access-Control-Max-Age': '86400',
-};
+// Route path relative to /api/wmata/, e.g. "board/A01". Anything outside
+// /api/wmata comes back as null (not found).
+function subPath(rawPath: string): string | null {
+  const m = /^\/api\/wmata(?:\/(.*))?$/.exec(rawPath);
+  return m ? (m[1] ?? '') : null;
+}
 
+// ── response helpers ────────────────────────────────────────────────────────
+// No CORS headers: the app calls this API from the same origin.
 function json(body: unknown, init: ResponseInit & { cacheControl?: string } = {}): Response {
   const { cacheControl, headers, ...rest } = init;
   return new Response(JSON.stringify(body), {
@@ -900,137 +850,59 @@ function json(body: unknown, init: ResponseInit & { cacheControl?: string } = {}
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...(cacheControl ? { 'Cache-Control': cacheControl } : {}),
-      ...CORS,
       ...headers,
     },
   });
 }
 
-// Edge cache windows — tightened for predictions since the DO is fresh and
-// we want users to see WMATA updates as quickly as possible. The 5s window
-// still absorbs hot-tab spam without hammering the DO.
-const CC_PREDICTIONS = 'public, max-age=5, s-maxage=5, stale-while-revalidate=10';
-const CC_INCIDENTS   = 'public, max-age=60, s-maxage=60, stale-while-revalidate=120';
-const CC_STATIONS    = 'public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400';
+// Browser cache windows for the slower-changing data.
+const CC_INCIDENTS = 'public, max-age=60, stale-while-revalidate=120';
+const CC_STATIONS  = 'public, max-age=3600, stale-while-revalidate=86400';
 
-// Strip prefix: the Worker should respond identically whether called via the
-// metro.alexr-co.com/api/wmata/* route or its workers.dev URL at /wmata/*.
-function subPath(rawPath: string): string {
-  return rawPath.replace(/^\/+(api\/+)?/, '/').replace(/^\/wmata\/?/, '');
-}
-
-// ── handlers ────────────────────────────────────────────────────────────────
+// ── handler ─────────────────────────────────────────────────────────────────
+// Only /api/* reaches this (run_worker_first in wrangler.toml); everything
+// else is served from the static assets.
 export default {
-  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    // Each cron pattern owns one refresh routine, RPC'd into the DO so the
-    // fetch+parse CPU is billed to the DO's 30s budget — a free-plan cron
-    // invocation gets 10ms, which is enough to await RPCs but not to parse
-    // GTFS-RT feeds (doing that here is what silently killed refreshes).
-    // waitUntil keeps the invocation alive past the scheduled() return.
-    switch (controller.cron) {
-      case '* * * * *':
-        // Watchdog only: predictions refresh on the DO's own 5s alarm loop
-        // (cron can't go below 1 min). This re-arms the loop if it lapsed.
-        ctx.waitUntil(
-          cache(env).ensureRefreshLoop()
-            .catch((e) => console.error('refresh loop watchdog failed', e)));
-        return;
-      case '*/5 * * * *':
-        ctx.waitUntil(
-          Promise.all([cache(env).refreshIncidents(), cache(env).refreshElevator()])
-            .then(() => undefined)
-            .catch((e) => console.error('incidents/elevator refresh failed', e)));
-        return;
-      case '17 6 * * *':
-        // Sequential: station times resolves destination codes against the
-        // freshly-refreshed station list.
-        ctx.waitUntil(
-          cache(env).refreshStations()
-            .then(() => cache(env).refreshStationTimes())
-            .then(() => undefined)
-            .catch((e) => console.error('daily refresh failed', e)));
-        return;
-      default:
-        console.warn('unmatched cron', controller.cron);
-    }
-  },
-
-  async fetch(req: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS });
-    }
+  async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return json({ error: 'method_not_allowed' }, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
 
-    const url = new URL(req.url);
-    const path = subPath(url.pathname);
+    const path = subPath(new URL(req.url).pathname);
+    if (path === null) return json({ error: 'not_found' }, { status: 404 });
 
     try {
       const c = cache(env);
 
       if (path === 'stations' || path === 'stations/') {
-        let cached = await c.getStations();
-        // Self-heal a snapshot left over from before address/coords were added,
-        // instead of waiting for the daily refresh (the DO persists across deploys).
-        if (!cached || cached.length === 0 || !cached.some((s) => s.address)) {
-          cached = await dedupeRefresh('stations', () => c.refreshStations());
-        }
-        return json(applyNameOverrides(cached), { cacheControl: CC_STATIONS });
+        return json(await c.getStations(), { cacheControl: CC_STATIONS });
       }
 
       if (path === 'incidents' || path === 'incidents/') {
-        const incidents = (await c.getIncidents())
-          ?? (await dedupeRefresh('incidents', () => c.refreshIncidents()));
-        return json(incidents, { cacheControl: CC_INCIDENTS });
+        return json(await c.getIncidents(), { cacheControl: CC_INCIDENTS });
       }
 
       const boardMatch = /^board\/([^/]+)\/?$/.exec(path);
       if (boardMatch) {
         const codes = parseCodes(boardMatch[1]);
         if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
-        // no-store: clients time each poll to land just after the next
-        // snapshot, so a cached copy would only hand them the one they have.
+        // no-store: clients time each poll for just after the snapshot goes
+        // stale, so a cached copy would only hand them the one they have.
         return json(await c.getBoard(codes), { cacheControl: 'no-store' });
-      }
-
-      // Superseded by /board for the arrivals board; kept for browsers still
-      // running a frontend build from before it existed.
-      const predMatch = /^predictions\/([^/]+)\/?$/.exec(path);
-      if (predMatch) {
-        const codes = parseCodes(predMatch[1]);
-        if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
-        // Filtering happens inside the DO; the cold-DO fallback asks the
-        // refresh for the same subset.
-        const snap = (await c.getPredictions(codes))
-          ?? {
-            trains: await dedupeRefresh('predictions', () => c.refreshPredictions(codes)),
-            ts: Date.now(),
-          };
-        return json(snap.trains, {
-          cacheControl: CC_PREDICTIONS,
-          // When the snapshot was built (its `min` values are baked in then) —
-          // lets clients distinguish "fetched just now" from "fresh data".
-          headers: snap.ts > 0 ? { 'X-Data-Timestamp': String(snap.ts) } : {},
-        });
       }
 
       const timesMatch = /^station-times\/([^/]+)\/?$/.exec(path);
       if (timesMatch) {
         const codes = parseCodes(timesMatch[1]);
         if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
-        const subset = (await c.getStationTimes(codes))
-          ?? (await dedupeRefresh('station-times', () => c.refreshStationTimes(codes)));
-        return json(subset, { cacheControl: CC_STATIONS });
+        return json(await c.getStationTimes(codes), { cacheControl: CC_STATIONS });
       }
 
       const elevMatch = /^elevator\/([^/]+)\/?$/.exec(path);
       if (elevMatch) {
         const codes = parseCodes(elevMatch[1]);
         if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
-        const subset = (await c.getElevator(codes))
-          ?? (await dedupeRefresh('elevator', () => c.refreshElevator(codes)));
-        return json(subset, { cacheControl: CC_INCIDENTS });
+        return json(await c.getElevator(codes), { cacheControl: CC_INCIDENTS });
       }
 
       // Trivial liveness check, handy for uptime monitors.
@@ -1050,6 +922,6 @@ export default {
 export {
   parseCodes, subPath, stationCode,
   parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains,
-  fuzzyMatch, buildFuzzyIndex, adaptStations, nextBeat,
+  fuzzyMatch, buildFuzzyIndex, adaptStations,
 };
 export type { Station, Train, GtfsTrip };

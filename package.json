@@ -1,19 +1,39 @@
 {
-  "name": "simple-wmata",
+  "name": "simple-metro",
   "private": true,
-  "version": "0.1.0",
-  "description": "Simple Metro — Metro arrivals board. Frontend on Firebase Hosting, WMATA proxy on a Cloudflare Worker.",
+  "version": "0.2.0",
+  "description": "Simple Metro — a real-time DC Metro arrivals board. One Cloudflare Worker serves the React app and a small WMATA proxy API.",
+  "type": "module",
   "scripts": {
-    "dev:frontend": "npm --prefix frontend run dev",
-    "dev:worker": "npm --prefix worker run dev",
-    "build:frontend": "npm --prefix frontend run build",
-    "typecheck:worker": "npm --prefix worker run typecheck",
-    "deploy:frontend": "npm --prefix frontend run build && firebase deploy --only hosting",
-    "deploy:worker": "npm --prefix worker run deploy",
-    "deploy": "npm run deploy:frontend && npm run deploy:worker",
-    "tail:worker": "npm --prefix worker run tail"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "npm run build && vite preview",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "check": "npm run lint && npm test && npm run build",
+    "deploy": "npm run build && wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "dependencies": {
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6"
   },
   "devDependencies": {
-    "firebase-tools": "^14.0.0"
+    "@cloudflare/vite-plugin": "^1.0.0",
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.12.3",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "eslint": "^10.3.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "globals": "^17.6.0",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.59.2",
+    "vite": "^8.0.12",
+    "vitest": "^4.1.10",
+    "wrangler": "^4.0.0"
   }
 }

@@ -1,0 +1,48 @@
+name: CI
+
+# Pull requests: lint, test, build.
+# Pushes to main: the same checks, then deploy to Cloudflare.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# One run per branch at a time, so two quick pushes to main can't deploy out
+# of order. Queued runs wait instead of being cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+# Actions are pinned to full commit SHAs (tag in the comment) so a moved or
+# compromised tag can't inject code into a workflow that holds deploy
+# credentials. Update by bumping the SHA alongside the version comment.
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # Typechecks the app and the Worker, then builds both.
+      - run: npm run build
+
+      # Deploys the build above: the app's static files and the Worker
+      # together. WMATA_KEY is a Cloudflare secret that persists across
+      # deploys, so it isn't set here.
+      - name: Deploy to Cloudflare
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,0 +1,41 @@
+# One Worker serves the whole site: the built React app as static assets, and
+# the WMATA proxy API under /api/*.
+#
+# Keep this name: the WMATA_KEY secret and the Durable Object's stored data
+# belong to the Worker by name, so renaming it would deploy a new Worker
+# without either.
+name = "metro-arrivals-api"
+main = "worker/index.ts"
+compatibility_date = "2026-06-06"
+
+# Static assets (the Vite build). The Cloudflare Vite plugin points this at
+# the client build output, so no `directory` is set here.
+#   - single-page-application: unknown paths like /stations/dca get
+#     index.html, and the React app routes them.
+#   - run_worker_first: /api/* always goes to the Worker, never to assets.
+# Security and cache headers for the assets live in public/_headers.
+[assets]
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# One global cache of WMATA data. Pinned to eastern North America in code
+# (locationHint), close to DC users and WMATA's servers.
+[[durable_objects.bindings]]
+name = "WMATA_DO"
+class_name = "WmataCache"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WmataCache"]
+
+# WMATA_KEY is a secret: `npx wrangler secret put WMATA_KEY` in production,
+# .dev.vars (gitignored) locally.
+
+# Cloudflare sends every request for metro.alexr-co.com to this Worker. The
+# DNS record must stay Proxied (orange cloud); its origin is never contacted.
+[[routes]]
+pattern = "metro.alexr-co.com/*"
+zone_name = "alexr-co.com"
+
+[observability]
+enabled = true

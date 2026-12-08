@@ -1,31 +1,23 @@
 node_modules/
 .DS_Store
+*.log
 
-# Vite
-frontend/dist/
-frontend/.vite/
+# Build output (client app + Worker bundle)
+dist/
 
-# Cloudflare Workers
-worker/.wrangler/
-worker/.dev.vars
-worker/.dev.vars.local
+# Wrangler / Cloudflare Vite plugin local state
+.wrangler/
 
-# Firebase
-.firebase/
-firebase-debug.log
-firebase-debug.*.log
-ui-debug.log
-firestore-debug.log
-pubsub-debug.log
+# Local secrets (WMATA_KEY for dev)
+.dev.vars
+.dev.vars.*
+.env
+.env.*
 *.local
 
 # Editors
 .vscode/
 .idea/
-
-# Vendored Google Cloud SDK (kept on disk, not tracked)
-/google-cloud-sdk/
-/google-cloud-cli-darwin-arm.tar.gz
 
 # Early throwaway prototype, not part of the final product
 /prototype/

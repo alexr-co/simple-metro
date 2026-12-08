@@ -1,20 +1,12 @@
-/* Client for the WMATA proxy on Cloudflare Workers.
-   No API key in the browser; the proxy holds it server-side.
-
-   Base URL resolution:
-     - If VITE_API_BASE is set at build time, use it (absolute URL, e.g. the
-       workers.dev URL during the cross-origin window before the Cloudflare
-       route on metro.alexr-co.com is bound).
-     - Otherwise '/api/wmata' — same-origin, served via the Worker route
-       once Phase 4 is in place. In dev, Vite proxies /api → wrangler dev. */
+/* Client for the WMATA proxy API (worker/index.ts), served by the same Worker
+   as this app at /api/wmata. No API key in the browser; the Worker holds it.
+   In dev, `npm run dev` runs the Worker inside Vite, so the same path works. */
 
 import type {
   Station, Train, Incident, LineCode, StationTimes, ElevatorOutage,
 } from './metro-data';
 
-const BASE = import.meta.env.VITE_API_BASE
-  ? `${String(import.meta.env.VITE_API_BASE).replace(/\/+$/, '')}/api/wmata`
-  : '/api/wmata';
+const BASE = '/api/wmata';
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(`${BASE}/${path}`, { signal, headers: { Accept: 'application/json' } });
@@ -29,8 +21,8 @@ export function getStations(signal?: AbortSignal): Promise<Station[]> {
 // Everything the arrivals board polls for, in one request. generatedAt (epoch
 // ms) is when the proxy built the predictions snapshot — the rows' `min`
 // values are baked in at that moment, so it's the honest "updated" time.
-// nextInMs is how long until the proxy's next snapshot is due, so the caller
-// can poll just after it lands.
+// nextInMs is how long until that snapshot goes stale; the next request after
+// that makes the proxy fetch a fresh one, so the caller polls just after it.
 export interface BoardResult {
   trains: Train[]; incidents: Incident[]; generatedAt: number; nextInMs: number;
 }
