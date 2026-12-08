@@ -24,8 +24,9 @@ body {
 
 #root { min-height: 100%; display: flex; }
 
-/* ── theme tokens ── */
-.mx-root {
+/* ── theme tokens ── (on the outer wrapper, so the arrivals column and the
+   desktop map share them) */
+.mx-app {
   --paper: #efece4;
   --card: #fbfaf6;
   --ink: #16140d;
@@ -36,7 +37,17 @@ body {
   --good: #00a94f;
   --bad: #e5484d;
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --tint: rgba(22,20,13,0.06);
+  --stage: #fbfaf6;
+  --grid: rgba(22,20,13,0.045);
+  --alert: #d97706;
+  --outage: #b45309;
+  --arrow: #3a3832;
+  --train-edge: #ffffff;
 
+  flex: 1; display: flex; min-width: 0;
+}
+.mx-root {
   flex: 1; display: flex; flex-direction: column;
   background: var(--paper); color: var(--ink);
   font-family: var(--sign);
@@ -46,18 +57,24 @@ body {
      tracks the mobile URL bar so the picker never hides behind it. */
   height: 100dvh;
 }
-.mx-root[data-theme="dark"] {
+.mx-app[data-theme="dark"] {
   --paper: #100f0b;
   --card: #1a1812;
   --ink: #f3efe3;
   --muted: rgba(243,239,227,0.55);
   --rule: rgba(243,239,227,0.14);
   --rule-strong: #f3efe3;
+  --tint: rgba(243,239,227,0.08);
+  --stage: #14130e;
+  --grid: rgba(243,239,227,0.04);
+  --arrow: #d9d5ca;
+  --train-edge: #100f0b;
 }
 
 /* ≥640px: center as a card. The gradient body shows around it. */
 @media (min-width: 640px) {
   #root { align-items: center; justify-content: center; padding: 24px; }
+  .mx-app { align-items: center; justify-content: center; }
   .mx-root {
     flex: none;
     width: 100%;
@@ -545,3 +562,112 @@ body {
 }
 .mx-info-alert:last-child { border-bottom: none; }
 .mx-info-empty { font-size: 13px; color: var(--muted); }
+
+/* ── desktop: arrivals on the left, live map on the right ── */
+@media (min-width: 1024px) {
+  #root { padding: 0; }
+  .mx-app { align-items: stretch; justify-content: flex-start; height: 100dvh; background: var(--paper); }
+  .mx-root {
+    flex: none; width: 460px; max-width: none; height: 100dvh;
+    border-radius: 0; box-shadow: none; border-right: 1px solid var(--rule);
+  }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .mx-root { width: 380px; }
+}
+.mx-row.linked { cursor: pointer; }
+.mx-row.linked:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.mx-row.hl { background: var(--tint); }
+
+.mx-map {
+  flex: 1; min-width: 0; height: 100dvh;
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 24px 28px; color: var(--ink);
+}
+.mx-maphead { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.mx-maptitle { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.mx-maptitle h2 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+.mx-maptitle span { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mx-mapbtns { display: flex; gap: 6px; }
+.mx-mapbtns button {
+  width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--rule);
+  background: var(--card); color: var(--ink); font-family: var(--sign); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.mx-mapbtns button.wide { width: auto; padding: 0 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+.mx-mapbtns button:disabled { opacity: 0.4; cursor: default; }
+.mx-mapbtns button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.mx-stage {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  border: 1px solid var(--rule); border-radius: 14px;
+  background-color: var(--stage);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+  touch-action: none; user-select: none; cursor: grab;
+}
+.mx-stage.dragging { cursor: grabbing; }
+.mx-stage svg { position: absolute; inset: 0; display: block; }
+.mx-view { transition: transform 0.45s ease; }
+.mx-stage.dragging .mx-view { transition: none; }
+
+.mx-rivers polyline { fill: none; stroke: #d3e3ec; stroke-linecap: round; stroke-linejoin: round; }
+.mx-stage.dark .mx-rivers polyline { stroke: #1a272e; }
+.mx-lines polyline { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
+.mx-stage.dark .mx-lines polyline { opacity: 0.92; }
+.mx-lines.focus polyline { opacity: 0.2; }
+.mx-lines.focus polyline.on { opacity: 1; }
+.mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); stroke-width: 2; }
+.mx-stations circle.ring { stroke-width: 2.5; }
+.mx-labels text { fill: var(--ink); opacity: 0.8; font-family: var(--mono); font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; }
+.mx-alertmark .tri { fill: var(--alert); stroke: var(--stage); stroke-width: 1.2; stroke-linejoin: round; }
+.mx-alertmark .bang { stroke: #16140d; stroke-width: 1.6; stroke-linecap: round; }
+.mx-outmark rect { fill: var(--outage); }
+.mx-outmark path { fill: #fff; }
+.mx-selst circle { fill: none; stroke: var(--ink); stroke-width: 3; }
+.mx-selst .pulse { stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: mxring 2.4s ease-out infinite; }
+@keyframes mxring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
+.mx-sthit { fill: transparent; cursor: pointer; }
+.mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5; stroke-opacity: 0.5; }
+
+.mx-mtrain { cursor: pointer; transition: transform 1s ease, opacity 0.3s; outline: none; }
+.mx-trains.stale .mx-mtrain { opacity: 0.4; }
+.mx-mtrain.dim { opacity: 0.3; }
+.mx-mtrain .dot { stroke: var(--train-edge); }
+.mx-mtrain .dot.held { animation: mxblink 1.6s ease-in-out infinite; }
+.mx-mtrain .arrow { fill: var(--arrow); }
+.mx-mtrain .ring { fill: none; stroke: var(--ink); }
+.mx-mtrain:focus-visible .ring, .mx-mtrain:focus-visible .dot { stroke: var(--ink); }
+.mx-tag rect { fill: var(--card); stroke: var(--rule); }
+.mx-tag text { fill: var(--ink); font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
+.mx-tag text.sub { fill: var(--muted); }
+.mx-tag text.held { fill: var(--outage); }
+.mx-app[data-theme="dark"] .mx-tag text.held { fill: #f0a54a; }
+
+.mx-mapchip {
+  position: absolute; left: 14px; top: 14px; padding: 7px 11px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--rule);
+  font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.mx-mapclosed {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 22px 28px; border-radius: 14px; background: var(--card); border: 1px solid var(--rule);
+  text-align: center; box-shadow: 0 6px 24px rgba(0,0,0,0.12);
+}
+.mx-mapclosed .t { font-size: 15px; font-weight: 700; }
+.mx-mapclosed .s { margin-top: 6px; font-size: 12px; color: var(--muted); }
+
+.mx-maplegend {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.mx-maplegend .keys { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.mx-maplegend .keys span { display: inline-flex; align-items: center; gap: 6px; }
+.mx-maplegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.mx-maplegend .k-train { background: #C8102E; border: 2px solid var(--train-edge); box-shadow: 0 0 0 1px var(--rule); }
+.mx-maplegend .k-held { background: var(--stage); border: 3px solid #C8102E; }
+.mx-maplegend .k-out { border-radius: 3px; background: var(--outage); }
+
+@media (prefers-reduced-motion: reduce) {
+  .mx-view, .mx-mtrain, .mx-lines polyline { transition: none; }
+  .mx-selst .pulse, .mx-mtrain .dot.held { animation: none; }
+}

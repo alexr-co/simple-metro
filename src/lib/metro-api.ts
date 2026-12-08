@@ -3,7 +3,7 @@
    In dev, `npm run dev` runs the Worker inside Vite, so the same path works. */
 
 import type {
-  Station, Train, Incident, LineCode, StationTimes, ElevatorOutage,
+  Station, Train, Incident, LineCode, StationTimes, ElevatorOutage, Vehicle,
 } from './metro-data';
 
 const BASE = '/api/wmata';
@@ -23,23 +23,33 @@ export function getStations(signal?: AbortSignal): Promise<Station[]> {
 // values are baked in at that moment, so it's the honest "updated" time.
 // nextInMs is how long until that snapshot goes stale; the next request after
 // that makes the proxy fetch a fresh one, so the caller polls just after it.
+// vehicles (every train's position, from the same snapshot) is only fetched
+// when asked for: the desktop map needs it, phones don't.
 export interface BoardResult {
   trains: Train[]; incidents: Incident[]; generatedAt: number; nextInMs: number;
+  vehicles: Vehicle[] | null;
 }
 
-export async function getBoard(codes: string[], signal?: AbortSignal): Promise<BoardResult> {
-  const b = await getJson<{ trains: Train[]; incidents: Incident[]; ts: number; nextInMs: number }>(
-    `board/${codes.join(',')}`, signal);
-  return { trains: b.trains, incidents: b.incidents, generatedAt: b.ts, nextInMs: b.nextInMs };
+export async function getBoard(
+  codes: string[], opts: { vehicles?: boolean } = {}, signal?: AbortSignal,
+): Promise<BoardResult> {
+  const b = await getJson<{
+    trains: Train[]; incidents: Incident[]; ts: number; nextInMs: number; vehicles?: Vehicle[];
+  }>(`board/${codes.join(',')}${opts.vehicles ? '?vehicles=1' : ''}`, signal);
+  return {
+    trains: b.trains, incidents: b.incidents, generatedAt: b.ts, nextInMs: b.nextInMs,
+    vehicles: b.vehicles ?? null,
+  };
 }
 
 export function getStationTimes(codes: string[], signal?: AbortSignal): Promise<StationTimes> {
   return getJson<StationTimes>(`station-times/${codes.join(',')}`, signal);
 }
 
-export function getElevator(codes: string[], signal?: AbortSignal): Promise<ElevatorOutage[]> {
-  return getJson<ElevatorOutage[]>(`elevator/${codes.join(',')}`, signal);
+// codes = null: every station's outages (the desktop map shows them all).
+export function getElevator(codes: string[] | null, signal?: AbortSignal): Promise<ElevatorOutage[]> {
+  return getJson<ElevatorOutage[]>(codes ? `elevator/${codes.join(',')}` : 'elevator', signal);
 }
 
 // Re-export for convenience so consumers don't need to import from two places.
-export type { Station, Train, Incident, LineCode, StationTimes, ElevatorOutage };
+export type { Station, Train, Incident, LineCode, StationTimes, ElevatorOutage, Vehicle };

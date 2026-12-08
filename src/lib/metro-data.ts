@@ -47,6 +47,19 @@ export interface Train {
   loc: string;           // platform code
 }
 
+// A train in service, for the desktop map (from GTFS-RT VehiclePositions).
+export interface Vehicle {
+  id: string;            // GTFS trip_id
+  line: LineCode;
+  dir: 0 | 1;            // GTFS direction_id (0 = the direction ROUTES in system-map.ts are listed in)
+  stop: string;          // platform code of the stop it's at or heading to
+  at: boolean;           // true: stopped at `stop`; false: on its way there
+  lat: number | null;
+  lon: number | null;
+  cars: number | null;
+  dest: string | null;   // platform code of the trip's last stop
+}
+
 export interface Incident {
   lines: LineCode[];
   type: string;

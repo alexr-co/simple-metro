@@ -1,12 +1,17 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   LINES, STATIONS as FALLBACK_STATIONS,
   type LineCode, type Station, type Train, type Incident,
-  type Weekday, type StationTimes, type SchedTrain, type ElevatorOutage,
+  type Weekday, type StationTimes, type SchedTrain, type ElevatorOutage, type Vehicle,
 } from './lib/metro-data';
 import * as api from './lib/metro-api';
 import { parseStationSlug, stationFromSlug, stationPath, SLUG_ALIASES } from './lib/urls';
+import { useNowSecond } from './lib/now';
+import {
+  placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
+} from './lib/train-position';
+import SystemMap, { type MapTrain } from './SystemMap';
 
 // Board polling. The proxy's snapshot is good for ~5s, and each response says
 // when it goes stale (nextInMs). The first request after that makes the proxy
@@ -23,6 +28,12 @@ const HIDDEN_POLL_MS = 60_000;
 // and show an "unable to load" state instead of stale arrivals.
 const STALE_MS = 120_000;
 const LS = { station: 'simply-wmata.station' };
+// The live map shows beside the arrivals on screens at least this wide.
+const WIDE_QUERY = '(min-width: 1024px)';
+// A train stopped mid-route at least this long is shown as held.
+const HELD_AFTER_MIN = 2;
+// Elevator outages change slowly; the map refreshes them this often.
+const OUTAGES_POLL_MS = 5 * 60_000;
 
 // Connection status shown in the header pill and the info sheet:
 //   loading      — first fetch for this station still in flight, no data yet
@@ -44,20 +55,20 @@ const minRank = (m: string): number => {
 const lineOf = (code: LineCode | null) =>
   code && LINES[code] ? LINES[code] : { name: String(code ?? '—'), color: '#888', ink: '#fff' };
 
-// Current time as an external store, ticking once per second. Subscribing
-// components re-render each second; nothing else does. (Reading Date.now()
-// directly in render is impure and re-rendered the whole app every tick.)
-const nowSecond = {
+// Whether the screen is wide enough for the map, as an external store so it
+// follows window resizes.
+const wideStore = {
   subscribe(cb: () => void) {
-    const iv = setInterval(cb, 1000);
-    return () => clearInterval(iv);
+    if (typeof window.matchMedia !== 'function') return () => {};
+    const mq = window.matchMedia(WIDE_QUERY);
+    mq.addEventListener('change', cb);
+    return () => mq.removeEventListener('change', cb);
   },
   getSnapshot() {
-    return Math.floor(Date.now() / 1000);
+    return typeof window.matchMedia === 'function' && window.matchMedia(WIDE_QUERY).matches;
   },
 };
-const useNowSecond = () =>
-  useSyncExternalStore(nowSecond.subscribe, nowSecond.getSnapshot);
+const useWide = () => useSyncExternalStore(wideStore.subscribe, wideStore.getSnapshot);
 
 // The "updated Xs ago" label only appears once data is at least this old.
 // The board normally polls every ~6s, so data is at most ~7s old when
@@ -192,27 +203,52 @@ function MinDisplay({ min }: { min: string }) {
   );
 }
 
-function ArrivalRow({ t, lead }: { t: Train; lead: boolean }) {
-  return (
-    <div className={'mx-row' + (lead ? ' lead' : '')}>
+// The map train an arrival row describes (desktop only), and how the row
+// shares hover and selection with it.
+interface RowLink {
+  linkFor: (t: Train) => { id: string; where: string | null } | null;
+  hovered: string | null;
+  selected: string | null;
+  onHover: (id: string | null) => void;
+  onSelect: (id: string | null) => void;
+}
+
+function ArrivalRow({ t, lead, link }: { t: Train; lead: boolean; link?: RowLink }) {
+  const l = link?.linkFor(t) ?? null;
+  const sub = [t.cars && `${t.cars} car`, l?.where].filter(Boolean).join(' · ');
+  const body = (
+    <>
       <span className="mx-railaccent" style={{ background: lineOf(t.line).color }} />
       <LineTile code={t.line} />
       <div className="mx-rowmid">
         <div className="mx-dest">{t.dest}</div>
-        {t.cars && <div className="mx-cars">{t.cars} car</div>}
+        {sub && <div className="mx-cars">{sub}</div>}
       </div>
       <div className="mx-min"><MinDisplay min={t.min} /></div>
+    </>
+  );
+  if (!link || !l) return <div className={'mx-row' + (lead ? ' lead' : '')}>{body}</div>;
+  const selected = link.selected === l.id;
+  const toggle = () => link.onSelect(selected ? null : l.id);
+  return (
+    <div className={'mx-row linked' + (lead ? ' lead' : '') + (selected || link.hovered === l.id ? ' hl' : '')}
+         role="button" tabIndex={0} aria-pressed={selected}
+         aria-label={`${lineOf(t.line).name} line to ${t.dest}, ${t.min}${l.where ? `, ${l.where}` : ''}. Show on map`}
+         onClick={toggle}
+         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+         onMouseEnter={() => link.onHover(l.id)} onMouseLeave={() => link.onHover(null)}>
+      {body}
     </div>
   );
 }
 
-function Platform({ trains }: { trains: Train[] }) {
+function Platform({ trains, link }: { trains: Train[]; link?: RowLink }) {
   const sorted = [...trains].sort((a, b) => minRank(a.min) - minRank(b.min)).slice(0, 6);
   return (
     <div className="mx-plat-block">
       {sorted.length === 0
         ? <div className="mx-empty">No trains scheduled</div>
-        : sorted.map((t, i) => <ArrivalRow key={i} t={t} lead={i === 0} />)}
+        : sorted.map((t, i) => <ArrivalRow key={i} t={t} lead={i === 0} link={link} />)}
     </div>
   );
 }
@@ -542,6 +578,16 @@ export default function App() {
   });
   const [trains, setTrains] = useState<Train[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  // Desktop map. Train positions are system-wide, so unlike the board they're
+  // kept across station switches. `stopped` remembers since when each train
+  // has been stopped at its current station (snapshot time), to spot holds.
+  const wide = useWide();
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  const [stopped, setStopped] = useState<Map<string, { stop: string; since: number }>>(() => new Map());
+  const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
+  const [outages, setOutages] = useState<ElevatorOutage[]>([]);
+  const [hoveredTrain, setHoveredTrain] = useState<string | null>(null);
+  const [selectedTrain, setSelectedTrain] = useState<string | null>(null);
   // Timestamp of the last successful fetch for the current station (null = none
   // yet), and whether the most recent attempt failed. Status is derived from
   // these — see below. On failure we keep the last-good trains/incidents.
@@ -609,10 +655,24 @@ export default function App() {
     if (!station) return null;
     const id = ++reqId.current;
     try {
-      const board = await api.getBoard(station.codes);
+      const board = await api.getBoard(station.codes, { vehicles: wide });
       if (id !== reqId.current) return null;
       setTrains(board.trains);
       setIncidents(board.incidents.filter((i) => i.lines.some((l) => station.lines.includes(l))));
+      setAllIncidents(board.incidents);
+      const vs = board.vehicles;
+      if (vs) {
+        setVehicles(vs);
+        setStopped((prev) => {
+          const next = new Map<string, { stop: string; since: number }>();
+          for (const v of vs) {
+            if (!v.at) continue;
+            const p = prev.get(v.id);
+            next.set(v.id, { stop: v.stop, since: p && p.stop === v.stop ? p.since : board.generatedAt });
+          }
+          return next;
+        });
+      }
       // The server's snapshot-built time: "updated Xs ago" then reflects the
       // age of the data, not of the fetch — a proxy stuck re-serving an old
       // snapshot ages visibly instead of masquerading as live.
@@ -626,7 +686,7 @@ export default function App() {
       setFailing(true);
       return 'failed';
     }
-  }, [station]);
+  }, [station, wide]);
 
   // Poll loop: each fetch schedules the next one for just after the proxy's
   // next snapshot is due, rather than on a fixed interval. `gen` retires the
@@ -714,6 +774,18 @@ export default function App() {
   };
   const refresh = () => { setSpin((s) => s + 1); kickRef.current?.(); };
 
+  // Every station's elevator outages, for the map.
+  useEffect(() => {
+    if (!wide) return;
+    let cancelled = false;
+    const get = () => api.getElevator(null)
+      .then((all) => { if (!cancelled) setOutages(all.filter((o) => o.unit === 'ELEVATOR')); })
+      .catch(() => { /* keep what we have */ });
+    get();
+    const iv = setInterval(get, OUTAGES_POLL_MS);
+    return () => { cancelled = true; clearInterval(iv); };
+  }, [wide]);
+
   // Browser back/forward → re-resolve the URL and update the active station.
   // Uses the latest `stations` list so navigation reflects live data once it
   // arrives.
@@ -779,6 +851,44 @@ export default function App() {
     : failing           ? 'reconnecting'
     : 'live';
 
+  // ── desktop map ──
+  const stationId = station ? mapId(station.codes[0]) : 'A01';
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of stations) for (const c of s.codes) m.set(mapId(c), s.name);
+    return m;
+  }, [stations]);
+  const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
+  const placed = useMemo(
+    () => (vehicles ?? []).map(placeVehicle).filter((p): p is Placed => p !== null), [vehicles]);
+  const matches = useMemo(
+    () => (wide ? matchRows(trains, placed) : new Map<Train, Placed>()), [wide, trains, placed]);
+  const etaById = new Map<string, string>();
+  for (const [t, p] of matches) etaById.set(p.v.id, /^\d+$/.test(t.min) ? `${t.min} min` : t.min);
+  const mapTrains: MapTrain[] = placed.map((p) => {
+    // Trains wait at the end of their trip (line ends, or a short trip's last
+    // stop like Mt Vernon Sq), so a long stop there isn't a hold.
+    const ending = p.at != null && (isTerminal(p.at) || (p.v.dest != null && mapId(p.v.dest) === p.at));
+    const since = p.at && !ending ? stopped.get(p.v.id)?.since : undefined;
+    const mins = since != null && updatedAt != null ? (updatedAt - since) / 60_000 : 0;
+    return { p, heldMin: mins >= HELD_AFTER_MIN ? Math.round(mins) : null, eta: etaById.get(p.v.id) ?? null };
+  });
+  const alertStations = useMemo(() => incidentStations(allIncidents, stations), [allIncidents, stations]);
+  // A followed train that has left service (or the map) is no longer selected.
+  const selected = selectedTrain && placed.some((p) => p.v.id === selectedTrain) ? selectedTrain : null;
+  const rowLink: RowLink | undefined = wide ? {
+    linkFor: (t) => {
+      const p = matches.get(t);
+      return p ? { id: p.v.id, where: whereText(p, mapId(t.loc), nameOf) } : null;
+    },
+    hovered: hoveredTrain, selected,
+    onHover: setHoveredTrain, onSelect: setSelectedTrain,
+  } : undefined;
+  const pickMapStation = (id: string) => {
+    const st = stations.find((s) => s.codes.some((c) => mapId(c) === id));
+    if (st) pickStation(st.name);
+  };
+
   // Anti-flash: only surface "Loading arrivals…" if loading persists past
   // 300ms. A normal station switch resolves in ~100–150ms, so the board goes
   // straight from old rows to new rows without a loading-state blink; slow
@@ -805,7 +915,8 @@ export default function App() {
   }, [recomputeCue, tab]);
 
   return (
-    <div className="mx-root" data-theme={dark ? 'dark' : 'light'}>
+    <div className="mx-app" data-theme={dark ? 'dark' : 'light'}>
+    <div className="mx-root">
       <section className="mx-station">
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
@@ -916,7 +1027,7 @@ export default function App() {
                 </div>
               )}
               {(status === 'live' || status === 'reconnecting') &&
-                groupKeys.map((g) => <Platform key={g} trains={groups[g]} />)}
+                groupKeys.map((g) => <Platform key={g} trains={groups[g]} link={rowLink} />)}
             </>
           ) : station ? (
             <InfoTab station={station} times={times} elevator={elevator}
@@ -939,6 +1050,16 @@ export default function App() {
       </footer>
 
       <InfoSheet open={sheet} status={status} onClose={() => setSheet(false)} />
+    </div>
+    {wide && (
+      <SystemMap
+        trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
+        alertStations={alertStations} outages={outages} status={status}
+        hasData={vehicles !== null} updatedAt={updatedAt}
+        hovered={hoveredTrain} selected={selected}
+        onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}
+      />
+    )}
     </div>
   );
 }
