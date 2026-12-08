@@ -111,15 +111,19 @@ The same setup works locally in VS Code with Docker via the devcontainer
 (`.devcontainer/devcontainer.json`).
 
 ### On your own machine
-Needs Node 24.
+Needs Node 24 or newer (e.g. `brew install node`).
 ```bash
+# optional: keep npm's cache and logs inside the project instead of ~/.npm
+printf 'cache=.npm-cache\nlogs-dir=.npm-cache/_logs\nupdate-notifier=false\n' > .npmrc
 npm install
 echo "WMATA_KEY=your-key" > .dev.vars   # optional: live data (gitignored)
 npm run dev                             # app + API on http://localhost:5173
 ```
 `npm run dev` runs the Worker inside the Vite dev server (via `@cloudflare/vite-plugin`)
 in the real Workers runtime, Durable Object included. Without a key, the app still
-loads with its built-in station list, but arrivals and the Info tab can't load.
+loads with its built-in station list, but arrivals and the Info tab can't load. Wrangler's
+logs go to the project's `.wrangler/` folder (set in `vite.config.ts`), so nothing is
+written outside the project.
 
 ### Commands
 | Command | Does |
