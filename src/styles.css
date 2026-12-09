@@ -591,9 +591,10 @@ body {
   .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
             position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
   .mx-panebtns { top: 18px; right: 20px; }
-  /* Room for a two-line name, so switching stations doesn't move everything
-     below; and room on the right for the two buttons. */
-  .mx-stationhead { min-height: calc(2 * 26px * 1.04); padding-right: 88px; }
+  /* Room on the right for the two buttons, and (in .mx-headblock) for a
+     two-line name, so switching stations doesn't move the tabs. */
+  .mx-stationhead { padding-right: 88px; }
+  .mx-headblock { min-height: calc(2 * 26px * 1.04 + 12px + var(--live-h)); --live-h: 26px; }
   .mx-root {
     flex: none; width: var(--pane); margin-left: 0;
     border-right: 1px solid var(--rule);

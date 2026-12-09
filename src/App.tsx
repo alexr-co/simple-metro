@@ -985,6 +985,10 @@ export default function App() {
             </button>
           )}
         </div>
+        {/* Name and live status together: on desktop this block keeps room for
+            a two-line name, below the status, so the tabs don't move when you
+            switch stations but the status stays right under the name. */}
+        <div className="mx-headblock">
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
           <div className="mx-tiles">
@@ -1006,6 +1010,7 @@ export default function App() {
               <path d="M13.7 2.3v3h-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
+        </div>
         </div>
 
         {/* Service alerts sit directly under the live status and above the tabs,
