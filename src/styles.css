@@ -18,6 +18,10 @@ body {
   color: #16140d;
 }
 html[data-theme="dark"] { background: #100f0b; color-scheme: dark; }
+/* While the theme switches, the page's background fades over the same time
+   as the cross-fade, so Safari's status bar and toolbar tint (taken from it)
+   change gradually rather than all at once. */
+html.theme-fading { transition: background-color 0.4s ease-in-out; }
 html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #1f1d16 0%, #100f0b 100%); color: #f3efe3; }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) { background: #100f0b; color-scheme: dark; }
