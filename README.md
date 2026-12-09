@@ -81,7 +81,8 @@ so the board never goes blank.
 
 ### The live map
 The map is drawn at real proportions, over OpenStreetMap's standard street map, faded
-(or inverted, in dark mode) to match the theme with an SVG colour filter. No account or key
+(or inverted, in dark mode) to match the theme with an SVG colour filter, and drawn one
+tile level coarser than the screen needs, which leaves out most of the small icons and labels. No account or key
 is needed. The browser asks our own Worker for tiles (`/api/tiles/{z}/{x}/{y}.png`), and the
 Worker keeps each tile in Cloudflare's edge cache for 30 days, so OpenStreetMap's servers see
 roughly one request per tile per data centre a month, not one per visitor. Browsers keep

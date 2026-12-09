@@ -32,12 +32,16 @@ const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
 // Basemap: OpenStreetMap's standard tiles, through our Worker's edge cache
 // (worker/index.ts), muted to match the theme by the filters below.
 const TILE_URL = (z: number, x: number, y: number) => `/api/tiles/${z}/${x}/${y}.png`;
+// Tiles one level coarser than the screen needs, drawn at twice the size:
+// OpenStreetMap's standard style is busy, and the coarser level leaves out
+// parking icons, small paths and most shop labels.
+const TILE_COARSER = 1;
 // Colour matrices for the tiles. Light: mostly desaturated and faded toward
 // the app's warm paper. Dark: brightness inverted (same weights on every
 // channel, so no colour cast), so land goes near the stage colour and labels
 // turn light.
-const MUTE_LIGHT = '0.278 0.310 0.031 0 0.365  0.092 0.496 0.031 0 0.361  0.092 0.310 0.217 0 0.346  0 0 0 1 0';
-const MUTE_DARK = '-0.064 -0.215 -0.022 0 0.38  -0.064 -0.215 -0.022 0 0.37  -0.064 -0.215 -0.022 0 0.33  0 0 0 1 0';
+const MUTE_LIGHT = '0.139 0.155 0.016 0 0.655  0.046 0.248 0.016 0 0.645  0.046 0.155 0.109 0 0.62  0 0 0 1 0';
+const MUTE_DARK = '-0.038 -0.129 -0.013 0 0.267  -0.038 -0.129 -0.013 0 0.257  -0.038 -0.129 -0.013 0 0.217  0 0 0 1 0';
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
@@ -189,7 +193,7 @@ export default function SystemMap({
 
   // Basemap tiles for the visible area (and a margin), plus a coarser layer
   // underneath that fills in while the sharp tiles load.
-  const tz = tileZoom(k);
+  const tz = Math.max(0, tileZoom(k) - TILE_COARSER);
   const mx = W * 0.15, my = H * 0.15;
   const tiles = size.w > 0
     ? [...tilesFor(Math.max(0, tz - 2), cx - W / 2 - mx, cy - H / 2 - my, cx + W / 2 + mx, cy + H / 2 + my),

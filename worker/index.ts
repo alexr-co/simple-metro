@@ -944,8 +944,8 @@ const CC_STATIONS  = 'public, max-age=3600, stale-while-revalidate=86400';
 // policy asks for caching). Browsers keep a copy for a week. Only tiles
 // around the Metro area are served, so this can't be used as an open proxy.
 const TILE_UPSTREAM = 'https://tile.openstreetmap.org';
-// OSM asks for a User-Agent that identifies the app (ideally with a contact).
-const TILE_USER_AGENT = 'metro-map-tile-cache/1.0';
+// OSM asks for a User-Agent that identifies the app and where to find it.
+const TILE_USER_AGENT = 'metro-map-tile-cache/1.0 (+https://metro.alexr-co.com)';
 const CC_TILE = 'public, max-age=604800, s-maxage=2592000, stale-while-revalidate=2592000';
 const TILE_AREA = { west: -78.0, east: -76.4, south: 38.5, north: 39.5 };
 const TILE_ZOOMS = { min: 6, max: 19 };

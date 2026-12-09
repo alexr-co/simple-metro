@@ -19,7 +19,21 @@ def proj(lat, lon):
 
 LL = json.load(open(os.path.join(HERE, 'latlon.json')))
 TRACKS = json.load(open(os.path.join(HERE, 'tracks.json')))['tracks']
-RAW = {k: [proj(*p) for p in v] for k, v in TRACKS.items()}
+def despike(pts, max_turn=120):
+    """Drops points where the track doubles back on itself (WMATA's shapes
+    sometimes go there-and-back for a few metres), which would draw spurs."""
+    pts = [p for i, p in enumerate(pts) if i == 0 or math.dist(p, pts[i - 1]) > 0.05]
+    changed = True
+    while changed and len(pts) > 2:
+        changed = False
+        for i in range(1, len(pts) - 1):
+            a, b, c = pts[i - 1], pts[i], pts[i + 1]
+            h1 = math.atan2(b[1] - a[1], b[0] - a[0]); h2 = math.atan2(c[1] - b[1], c[0] - b[0])
+            turn = abs((math.degrees(h2 - h1) + 180) % 360 - 180)
+            if turn > max_turn:
+                del pts[i]; changed = True; break
+    return pts
+RAW = {k: despike([proj(*p) for p in v]) for k, v in TRACKS.items()}
 def raw(a, b):
     k = f'{a}|{b}'
     return RAW[k] if k in RAW else RAW[f'{b}|{a}'][::-1]
