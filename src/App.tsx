@@ -570,7 +570,7 @@ function fadeTheme(change: () => void) {
   // a picked theme doesn't animate.
   const root = document.documentElement;
   root.classList.add('theme-fading');
-  window.setTimeout(() => root.classList.remove('theme-fading'), 600);
+  window.setTimeout(() => root.classList.remove('theme-fading'), 900);
   doc.startViewTransition(() => flushSync(change));
 }
 
