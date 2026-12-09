@@ -990,7 +990,7 @@ export default function App() {
           <button type="button" className="mx-panebtn" onClick={toggleTheme}
                   aria-label={dark ? 'Dark theme: switch to light' : 'Light theme: switch to dark'}
                   title={dark ? 'Switch to light' : 'Switch to dark'}>
-            {dark ? <MoonIcon /> : <SunIcon />}
+            <span className="mx-themeicon" key={dark ? 'moon' : 'sun'}>{dark ? <MoonIcon /> : <SunIcon />}</span>
           </button>
           {wide && (
             <button type="button" className="mx-panebtn" aria-pressed={showMap} aria-label="Map"

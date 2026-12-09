@@ -737,3 +737,16 @@ body {
 ::view-transition-old(root), ::view-transition-new(root) {
   animation-duration: 0.4s; animation-timing-function: ease-in-out;
 }
+/* The theme button's icon spins as it swaps: the old one turns away and
+   shrinks while the new one turns in. It has its own name in the view
+   transition so it animates separately from the page's cross-fade. */
+.mx-themeicon { display: grid; view-transition-name: theme-icon; }
+::view-transition-old(theme-icon) { animation: mx-icon-out 0.45s cubic-bezier(0.4, 0, 0.2, 1) both; }
+::view-transition-new(theme-icon) { animation: mx-icon-in 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) 0.1s both; }
+@keyframes mx-icon-out { to { transform: rotate(90deg) scale(0.3); opacity: 0; } }
+@keyframes mx-icon-in { from { transform: rotate(-90deg) scale(0.3); opacity: 0; } }
+/* Browsers without view transitions still get the new icon turning in. */
+@supports not (view-transition-name: none) {
+  .mx-themeicon { animation: mx-icon-in 0.45s cubic-bezier(0.3, 1.4, 0.5, 1); }
+}
+@media (prefers-reduced-motion: reduce) { .mx-themeicon { animation: none; } }
