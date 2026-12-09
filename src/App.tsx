@@ -27,6 +27,11 @@ const HIDDEN_POLL_MS = 60_000;
 // How old the last successful fetch may get before we stop trusting the board
 // and show an "unable to load" state instead of stale arrivals.
 const STALE_MS = 120_000;
+// On a station switch, the old board stays up (dimmed) this long at most while
+// the new one loads; after that the board shows "Loading arrivals…".
+const SWITCH_HOLD_MS = 1_500;
+const NO_TRAINS: Train[] = [];
+const NO_INCIDENTS: Incident[] = [];
 const LS = { station: 'simply-wmata.station' };
 // The live map shows beside the arrivals on screens at least this wide.
 const WIDE_QUERY = '(min-width: 1024px)';
@@ -576,8 +581,10 @@ export default function App() {
     }
     return localStorage.getItem(LS.station) || 'Metro Center';
   });
-  const [trains, setTrains] = useState<Train[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
+  // The last board fetched, and which station it's for (see `switching` below).
+  const [boardTrains, setTrains] = useState<Train[]>([]);
+  const [boardIncidents, setIncidents] = useState<Incident[]>([]);
+  const [boardOf, setBoardOf] = useState<string | null>(null);
   // Desktop map. Train positions are system-wide, so unlike the board they're
   // kept across station switches. `stopped` remembers since when each train
   // has been stopped at its current station (snapshot time), to spot holds.
@@ -591,7 +598,7 @@ export default function App() {
   // Timestamp of the last successful fetch for the current station (null = none
   // yet), and whether the most recent attempt failed. Status is derived from
   // these — see below. On failure we keep the last-good trains/incidents.
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [boardUpdatedAt, setUpdatedAt] = useState<number | null>(null);
   const [failing, setFailing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -620,18 +627,14 @@ export default function App() {
 
   const station = stations.find((s) => s.name === stationName) ?? stations[0];
 
-  // Station changed → drop the previous station's data so a failed first load
-  // shows the loading/error state rather than the wrong station's arrivals,
-  // default back to Arrivals, and clear the Info-tab cache. Done as a guarded
-  // state adjustment during render (React's sanctioned "adjust state when
-  // props change" pattern) — React re-renders immediately, before effects or
-  // any paint of the stale data.
+  // Station changed → default back to Arrivals and clear the Info-tab cache.
+  // The previous station's board stays on screen, dimmed, until this one's
+  // arrives (see `switching` below), so a switch doesn't blank the list.
+  // Done as a guarded state adjustment during render (React's sanctioned
+  // "adjust state when props change" pattern).
   const [renderedStation, setRenderedStation] = useState(station?.name);
   if (station?.name !== renderedStation) {
     setRenderedStation(station?.name);
-    setTrains([]);
-    setIncidents([]);
-    setUpdatedAt(null);
     setFailing(false);
     setTab('arrivals');
     setTimes(null);
@@ -639,6 +642,23 @@ export default function App() {
     setInfoError(false);
     setSlowLoad(false);
   }
+
+  // Switching stations: until the new station's board arrives, keep showing
+  // the old one, dimmed. If that takes too long or fails, give up and show
+  // the loading or error state instead, so old arrivals never linger.
+  const switching = boardOf !== null && boardOf !== station?.name;
+  const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
+  useEffect(() => {
+    if (!switching || !station) return;
+    // Already waited, so "Loading arrivals…" shows straight away (slowLoad).
+    const t = setTimeout(() => { setGaveUpOn(station.name); setSlowLoad(true); }, SWITCH_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [switching, station]);
+  const holdOld = switching && !failing && gaveUpOn !== station?.name;
+  const fresh = !switching || holdOld;
+  const trains = fresh ? boardTrains : NO_TRAINS;
+  const incidents = fresh ? boardIncidents : NO_INCIDENTS;
+  const updatedAt = fresh ? boardUpdatedAt : null;
 
   // Try to upgrade the fallback list with the authoritative one from the backend.
   useEffect(() => {
@@ -677,6 +697,7 @@ export default function App() {
       // age of the data, not of the fetch — a proxy stuck re-serving an old
       // snapshot ages visibly instead of masquerading as live.
       setUpdatedAt(board.generatedAt);
+      setBoardOf(station.name);
       setFailing(false);
       return board;
     } catch {
@@ -948,7 +969,7 @@ export default function App() {
         {/* Service alerts sit directly under the live status and above the tabs,
             so they're visible from both tabs. Full text is mirrored in Info. */}
         {incidents.length > 0 && trains.length > 0 && status !== 'error' && (
-          <div className={'mx-alertbox' + (alertsOpen ? ' open' : '')}>
+          <div className={'mx-alertbox' + (alertsOpen ? ' open' : '') + (holdOld ? ' switching' : '')}>
             <button className="mx-alerttoggle" onClick={() => setAlertsOpen((o) => !o)}>
               <svg className="mx-tri" width="13" height="13" viewBox="0 0 18 18">
                 <path d="M9 1.5 17 16H1L9 1.5Z" fill="var(--warn)" />
@@ -992,7 +1013,8 @@ export default function App() {
       </nav>
 
       <div className="mx-boardwrap">
-        <main className="mx-board" ref={boardRef} onScroll={recomputeCue}>
+        <main className={'mx-board' + (holdOld ? ' switching' : '')} ref={boardRef} onScroll={recomputeCue}
+              aria-busy={holdOld}>
           {tab === 'arrivals' ? (
             <>
               {status === 'loading' && slowLoad && (

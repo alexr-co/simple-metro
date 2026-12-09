@@ -97,11 +97,14 @@ body {
 @media (min-width: 640px) {
   .mx-station { padding: 22px 26px 10px; }
 }
-.mx-stationhead { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.mx-stationhead { text-wrap: pretty; line-height: 1.04; }
+/* The line badges sit at the end of the name's last line, so a long name
+   wraps with them instead of pushing them onto a row of their own. */
 .mx-stationName {
-  margin: 0; font-weight: 800; font-size: 26px; line-height: 1.04;
-  letter-spacing: -0.6px; text-wrap: pretty;
+  display: inline; margin: 0; font-weight: 800; font-size: 26px; line-height: 1.04;
+  letter-spacing: -0.6px;
 }
+.mx-stationhead .mx-tiles { display: inline-flex; vertical-align: 4px; margin: 0 0 0 10px; }
 .mx-tiles {
   display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap;
   margin-top: 5px;
@@ -147,7 +150,10 @@ body {
    min-height:0 lets it shrink below content height so the board scrolls
    internally instead of pushing the picker off the bottom. */
 .mx-boardwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.mx-board { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.mx-board { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; transition: opacity 120ms ease-out; }
+/* Switching stations: the previous board dims while the new one loads. The
+   delay means a quick load swaps straight over without dimming at all. */
+.mx-board.switching, .mx-alertbox.switching { opacity: 0.4; pointer-events: none; transition: opacity 200ms ease-out 150ms; }
 .mx-plat-block { border-top: 1.5px solid var(--rule-strong); }
 
 /* Scrollbars for the two internal scrollers. Windows draws chunky grey
@@ -564,6 +570,8 @@ body {
 /* ── desktop: arrivals on the left, live map on the right ── */
 @media (min-width: 1024px) {
   .mx-app { height: 100dvh; background: var(--paper); }
+  /* Room for a two-line name, so switching stations doesn't move everything below. */
+  .mx-stationhead { min-height: calc(2 * 26px * 1.04); }
   .mx-root { flex: none; width: 460px; border-right: 1px solid var(--rule); }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
@@ -675,10 +683,10 @@ body {
 }
 .mx-maplegend .keys { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
 .mx-maplegend .keys span { display: inline-flex; align-items: center; gap: 6px; }
+.mx-maplegend svg { display: block; overflow: visible; }
 .mx-maplegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
 .mx-maplegend .k-train { background: #C8102E; border: 2px solid var(--train-edge); box-shadow: 0 0 0 1px var(--rule); }
 .mx-maplegend .k-held { background: var(--stage); border: 3px solid #C8102E; }
-.mx-maplegend .k-out { border-radius: 3px; background: var(--outage); }
 
 @media (prefers-reduced-motion: reduce) {
   .mx-view, .mx-mtrain, .mx-lines polyline { transition: none; }

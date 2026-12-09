@@ -42,6 +42,9 @@ const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
   RD: '200,16,46', OR: '224,122,0', SV: '150,160,164', BL: '30,140,230', YL: '242,195,0', GR: '0,169,79',
 };
+// The badges beside stations, drawn the same on the map and in the legend.
+const AlertMark = () => <><path d="M0 -7.5L8 6.5H-8Z" className="tri" /><path d="M0 -2.5V2M0 4.2V4.3" className="bang" /></>;
+const OutageMark = () => <><rect x={-7} y={-7} width={14} height={14} rx={3} /><path d="M0 -5L3.5 -1.5H-3.5ZM0 5L-3.5 1.5H3.5Z" /></>;
 const TRAIN_R = 6.5;           // the train symbol is drawn at this radius, then scaled
 const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
 const RESIZE_SETTLE_MS = 200;  // a resize counts as over after this long without changes
@@ -294,8 +297,7 @@ export default function SystemMap({
                   return (
                     <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
                       <title>{`Service alert: ${nameOf(id)}`}</title>
-                      <path d="M0 -7.5L8 6.5H-8Z" className="tri" />
-                      <path d="M0 -2.5V2M0 4.2V4.3" className="bang" />
+                      <AlertMark />
                     </g>
                   );
                 })}
@@ -307,8 +309,7 @@ export default function SystemMap({
                   return (
                     <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">
                       <title>{`Elevator out at ${nameOf(id)}: ${outageText(id)}`}</title>
-                      <rect x={-7} y={-7} width={14} height={14} rx={3} />
-                      <path d="M0 -5L3.5 -1.5H-3.5ZM0 5L-3.5 1.5H3.5Z" />
+                      <OutageMark />
                     </g>
                   );
                 })}
@@ -390,8 +391,8 @@ export default function SystemMap({
         <div className="keys">
           <span><i className="k-train" />Train</span>
           <span><i className="k-held" />Held</span>
-          <span><svg width="13" height="13" viewBox="-8 -8 16 16" aria-hidden="true"><path d="M0 -7.5L8 6.5H-8Z" fill="#d97706" /></svg>Service alert</span>
-          <span><i className="k-out" />Elevator out</span>
+          <span><svg width="15" height="15" viewBox="-9 -9 18 18" aria-hidden="true" className="mx-alertmark"><AlertMark /></svg>Service alert</span>
+          <span><svg width="15" height="15" viewBox="-8 -8 16 16" aria-hidden="true" className="mx-outmark"><OutageMark /></svg>Elevator out</span>
         </div>
         <span>Click a station for its arrivals · click a train to follow it · drag to move</span>
       </div>
