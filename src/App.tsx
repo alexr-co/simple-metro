@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import { applyShellTheme, THEME_KEY } from './lib/shell-theme';
 import {
   LINES, STATIONS as FALLBACK_STATIONS,
   type LineCode, type Station, type Train, type Incident,
@@ -32,7 +33,7 @@ const STALE_MS = 120_000;
 const SWITCH_HOLD_MS = 1_500;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
-const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: 'simply-wmata.theme' };
+const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: THEME_KEY };
 // The live map shows beside the arrivals on screens at least this wide.
 const WIDE_QUERY = '(min-width: 1024px)';
 // A train stopped mid-route at least this long is shown as held.
@@ -592,6 +593,7 @@ export default function App() {
     return v === 'dark' || v === 'light' ? v : null;
   });
   const dark = themePick ? themePick === 'dark' : systemDark;
+  useEffect(() => { applyShellTheme(dark); }, [dark]);
   const toggleTheme = () => {
     const next = !dark;
     fadeTheme(() => {
