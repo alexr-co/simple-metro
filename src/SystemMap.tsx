@@ -28,6 +28,8 @@ const ZOOM_WIDTHS = [4500, 2400, 1300, 750, 420, 220];
 const ZOOMS = ZOOM_WIDTHS.length + 1;
 const DEFAULT_ZOOM = 4;
 const FIT_PAD_PX = 28;          // space around the whole system at level 0
+const PAN_PAD_PX = 180;         // how far past the outermost stations you can drag, on screen:
+                                // room for the longest name (Franconia–Springfield)
 const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
 // The map of the area (roads, parks, place names) is big, so it loads with
 // the map rather than with the app; local streets load a 3 km square at a
@@ -124,8 +126,11 @@ export default function SystemMap({
   const target = center ?? STATION_XY.get(station) ?? { x: 0, y: 0 };
   const clampAxis = (c: number, span: number, lo: number, len: number) =>
     span >= len ? lo + len / 2 : Math.min(Math.max(c, lo + span / 2), lo + len - span / 2);
-  const cx = clampAxis(target.x, W, VIEW.x, VIEW.w);
-  const cy = clampAxis(target.y, H, VIEW.y, VIEW.h);
+  // Level 0 always shows the whole system, centred. Closer in, the view can
+  // go a screen-sized margin past the outermost stations, so their names fit.
+  const pad = zoom === 0 ? 0 : PAN_PAD_PX / k;
+  const cx = clampAxis(target.x, W, VIEW.x - pad, VIEW.w + 2 * pad);
+  const cy = clampAxis(target.y, H, VIEW.y - pad, VIEW.h + 2 * pad);
 
   // Drag to pan. Pointer capture starts only once the pointer has moved, so
   // a plain click still reaches the station or train under it.
