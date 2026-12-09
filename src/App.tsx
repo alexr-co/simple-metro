@@ -564,6 +564,13 @@ function fadeTheme(change: () => void) {
     change();
     return;
   }
+  // <html>'s background fades too (see .theme-fading): iOS Safari tints its
+  // status bar and toolbar area from it, and those sit outside the page's
+  // cross-fade. The class is only on during a switch, so loading the page in
+  // a picked theme doesn't animate.
+  const root = document.documentElement;
+  root.classList.add('theme-fading');
+  window.setTimeout(() => root.classList.remove('theme-fading'), 600);
   doc.startViewTransition(() => flushSync(change));
 }
 
