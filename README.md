@@ -21,6 +21,10 @@ A fast, real-time arrivals board for the Washington DC Metro.
   - The map button hides it: the map slides away and the arrivals move to the centre.
   Narrower screens show only the arrivals.
 - Light and dark themes that follow the device, with a sun/moon button to pick one.
+  The page around the app follows the chosen theme too, so iOS Safari's status bar and
+  toolbar area match it.
+- Phones in landscape get a two-column layout: the station, status and picker on the left,
+  the arrivals on the right.
 
 ## How it works
 One **Cloudflare Worker** serves the whole site:

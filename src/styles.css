@@ -5,9 +5,11 @@
 :root { --sign: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-/* <html> background shows during iOS Safari overscroll bounce above/below
-   <body>. Match it to .mx-root's paper color so the bounce blends in. */
-html { background: #efece4; }
+/* <html>'s background shows behind iOS Safari's status bar and toolbar and
+   during overscroll bounce, so it matches the app's paper colour. It follows
+   data-theme (set from the app's theme, see lib/shell-theme.ts), with the
+   system setting as the fallback before that is set. */
+html { background: #efece4; color-scheme: light; }
 body {
   margin: 0;
   font-family: var(--sign);
@@ -15,12 +17,11 @@ body {
   background: radial-gradient(120% 90% at 50% 0%, #d9d7d0 0%, #c4c2bb 55%, #b6b4ad 100%);
   color: #16140d;
 }
+html[data-theme="dark"] { background: #100f0b; color-scheme: dark; }
+html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #1f1d16 0%, #100f0b 100%); color: #f3efe3; }
 @media (prefers-color-scheme: dark) {
-  html { background: #100f0b; }
-  body {
-    background: radial-gradient(120% 90% at 50% 0%, #1f1d16 0%, #100f0b 100%);
-    color: #f3efe3;
-  }
+  html:not([data-theme]) { background: #100f0b; color-scheme: dark; }
+  html:not([data-theme]) body { background: radial-gradient(120% 90% at 50% 0%, #1f1d16 0%, #100f0b 100%); color: #f3efe3; }
 }
 
 #root { min-height: 100%; display: flex; }
@@ -370,8 +371,9 @@ body {
 /* Mobile: a small popover anchored at the bottom gets buried by the on-screen
    keyboard. Promote it to a full-screen search overlay so the search field and
    the top results stay above the keyboard, with the list scrolling beneath the
-   pinned search bar. Desktop keeps the compact popover. */
-@media (max-width: 639px) {
+   pinned search bar. Phones in landscape get it too (there's no room for a
+   popover). Desktop keeps the compact popover. */
+@media (max-width: 639px), (orientation: landscape) and (max-height: 540px) and (max-width: 1023px) {
   .mx-selectmenu {
     position: fixed; inset: 0;
     max-height: none; border: none; border-radius: 0;
@@ -750,3 +752,28 @@ body {
   .mx-themeicon { animation: mx-icon-in 0.45s cubic-bezier(0.3, 1.4, 0.5, 1); }
 }
 @media (prefers-reduced-motion: reduce) { .mx-themeicon { animation: none; } }
+
+/* ── phones in landscape ── There's too little height for the header, tabs
+   and picker stacked over the arrivals, so they sit side by side: the station,
+   its status and the picker on the left, the tabs and arrivals on the right. */
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 1023px) {
+  .mx-root {
+    display: grid;
+    grid-template-columns: minmax(250px, 38%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "station tabs" "station board" "picker board";
+  }
+  .mx-station {
+    grid-area: station; overflow-y: auto; min-height: 0;
+    border-right: 1px solid var(--rule);
+    padding: 14px 18px 12px max(18px, env(safe-area-inset-left));
+  }
+  .mx-panebtns { top: 10px; right: 12px; }
+  .mx-stationName { font-size: 22px; }
+  .mx-tabs { grid-area: tabs; padding-right: env(safe-area-inset-right); }
+  .mx-boardwrap { grid-area: board; padding-right: env(safe-area-inset-right); }
+  .mx-picker {
+    grid-area: picker; border-right: 1px solid var(--rule);
+    padding: 10px 18px 12px max(18px, env(safe-area-inset-left));
+  }
+}
