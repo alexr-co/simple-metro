@@ -32,7 +32,7 @@ const STALE_MS = 120_000;
 const SWITCH_HOLD_MS = 1_500;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
-const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap' };
+const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: 'simply-wmata.theme' };
 // The live map shows beside the arrivals on screens at least this wide.
 const WIDE_QUERY = '(min-width: 1024px)';
 // A train stopped mid-route at least this long is shown as held.
@@ -554,16 +554,41 @@ function InfoSheet({ open, status, onClose }: {
   );
 }
 
+// ── pane buttons' icons ──
+const ICON = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+  strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+function SunIcon() {
+  return <svg {...ICON}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>;
+}
+function MoonIcon() {
+  return <svg {...ICON}><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" /></svg>;
+}
+function MapIcon() {
+  return <svg {...ICON}><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>;
+}
+
 // ── main app ──────────────────────────────────────────────────
 export default function App() {
-  // Theme follows the device's system setting.
-  const [dark, setDark] = useState(() =>
+  // Theme follows the device's setting unless the user has picked one with
+  // the sun/moon button. Picking the device's own theme goes back to
+  // following the device, so there's no separate "auto" setting.
+  const [systemDark, setSystemDark] = useState(() =>
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const [themePick, setThemePick] = useState(() => {
+    const v = localStorage.getItem(LS.theme);
+    return v === 'dark' || v === 'light' ? v : null;
+  });
+  const dark = themePick ? themePick === 'dark' : systemDark;
+  const toggleTheme = () => {
+    const next = !dark;
+    if (next === systemDark) { setThemePick(null); localStorage.removeItem(LS.theme); }
+    else { const v = next ? 'dark' : 'light'; setThemePick(v); localStorage.setItem(LS.theme, v); }
+  };
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const fn = (e: MediaQueryListEvent) => setDark(e.matches);
+    const fn = (e: MediaQueryListEvent) => setSystemDark(e.matches);
     mq.addEventListener('change', fn);
     return () => mq.removeEventListener('change', fn);
   }, []);
@@ -947,13 +972,19 @@ export default function App() {
     <div className={'mx-app' + (wide && !showMap ? ' nomap' : '')} data-theme={dark ? 'dark' : 'light'}>
     <div className="mx-root">
       <section className="mx-station">
-        {wide && (
-          <button type="button" role="switch" aria-checked={showMap} className="mx-maptoggle"
-                  onClick={() => toggleMap(!showMap)} title={showMap ? 'Hide the map' : 'Show the map'}>
-            <span className="label">Map</span>
-            <span className="track" aria-hidden="true"><span className="knob" /></span>
+        <div className="mx-panebtns">
+          <button type="button" className="mx-panebtn" onClick={toggleTheme}
+                  aria-label={dark ? 'Dark theme: switch to light' : 'Light theme: switch to dark'}
+                  title={dark ? 'Switch to light' : 'Switch to dark'}>
+            {dark ? <MoonIcon /> : <SunIcon />}
           </button>
-        )}
+          {wide && (
+            <button type="button" className="mx-panebtn" aria-pressed={showMap} aria-label="Map"
+                    onClick={() => toggleMap(!showMap)} title={showMap ? 'Hide the map' : 'Show the map'}>
+              <MapIcon />
+            </button>
+          )}
+        </div>
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
           <div className="mx-tiles">

@@ -568,35 +568,32 @@ body {
 .mx-info-empty { font-size: 13px; color: var(--muted); }
 
 /* ── desktop: arrivals on the left, live map on the right ── */
-/* The map toggle: a small switch in the arrivals pane's top-right corner. */
-.mx-maptoggle {
-  position: absolute; top: 22px; right: 22px; z-index: 2;
-  display: inline-flex; align-items: center; gap: 8px; padding: 4px;
-  background: none; border: none; cursor: pointer; color: var(--muted);
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+/* The theme and map buttons in the arrivals pane's top-right corner. The map
+   button fills in while the map is showing. */
+.mx-station { position: relative; }
+.mx-stationhead { padding-right: 48px; }
+.mx-panebtns {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
+  z-index: 2; display: flex; gap: 8px;
 }
-.mx-maptoggle:hover { color: var(--ink); }
-.mx-maptoggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
-.mx-maptoggle .track {
-  position: relative; width: 30px; height: 18px; border-radius: 9px;
-  background: var(--rule); transition: background 0.2s ease;
+.mx-panebtn {
+  width: 34px; height: 34px; padding: 0; display: grid; place-items: center;
+  border: 1px solid var(--rule); border-radius: 8px; background: transparent;
+  color: var(--ink); cursor: pointer; transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
-.mx-maptoggle .knob {
-  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform 0.2s ease;
-}
-.mx-maptoggle[aria-checked='true'] { color: var(--ink); }
-.mx-maptoggle[aria-checked='true'] .track { background: var(--ink); }
-.mx-maptoggle[aria-checked='true'] .knob { transform: translateX(12px); background: var(--paper); }
+.mx-panebtn:hover { border-color: var(--muted); }
+.mx-panebtn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mx-panebtn[aria-pressed='false'] { color: var(--muted); }
+.mx-panebtn[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
 @media (min-width: 1024px) {
   /* --pane: the arrivals pane beside the map; --pane-wide: on its own, centred. */
   .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
             position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
-  .mx-station { position: relative; }
+  .mx-panebtns { top: 18px; right: 20px; }
   /* Room for a two-line name, so switching stations doesn't move everything
-     below; and room on the right for the map toggle. */
-  .mx-stationhead { min-height: calc(2 * 26px * 1.04); padding-right: 84px; }
+     below; and room on the right for the two buttons. */
+  .mx-stationhead { min-height: calc(2 * 26px * 1.04); padding-right: 88px; }
   .mx-root {
     flex: none; width: var(--pane); margin-left: 0;
     border-right: 1px solid var(--rule);
