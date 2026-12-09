@@ -34,8 +34,8 @@ const SWITCH_HOLD_MS = 1_500;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
 const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: THEME_KEY };
-// The live map shows beside the arrivals on screens at least this wide.
-const WIDE_QUERY = '(min-width: 1024px)';
+// The live map shows beside the arrivals on screens at least this big.
+const WIDE_QUERY = '(min-width: 860px) and (min-height: 460px)'; // keep in step with styles.css
 // A train stopped mid-route at least this long is shown as held.
 const HELD_AFTER_MIN = 2;
 // Elevator outages change slowly; the map refreshes them this often.

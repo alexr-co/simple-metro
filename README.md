@@ -11,7 +11,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
   street address with a maps link, live elevator/escalator outages, and service alerts.
 - Clean per-station URLs (e.g. `/stations/dca`, `/stations/dupont-circle`) with short
   aliases for airports and well-known stops.
-- On screens 1024px and wider, a **live train map** beside the arrivals: a real-proportion map of
+- On screens at least 860px wide and 460px tall (laptops, tablets and an open foldable like
+  the iPhone Duo in landscape), a **live train map** beside the arrivals: a real-proportion map of
   the whole system with every train in service, centred on the selected station.
   - Click a station to see its arrivals. Hovering an arrival highlights its train, and
     clicking either one follows the train and fades the other lines.
@@ -86,7 +87,8 @@ Worker falls back to WMATA's legacy `GetPrediction` JSON endpoint (nearest ~3 tr
 so the board never goes blank.
 
 ### The live map
-On screens at least 1024px wide the map sits beside the arrivals. The map button in the
+On screens at least 860px wide and 460px tall the map sits beside the arrivals. On smaller
+of those (under 1100px wide or 640px tall) the map's header and legend drop their extra text. The map button in the
 arrivals pane's top-right corner hides it: the map slides away and the arrivals pane slides to
 the centre, a little wider. The choice is remembered, and while the map is hidden the app
 doesn't download train positions or elevator outages.
