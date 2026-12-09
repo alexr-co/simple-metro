@@ -88,7 +88,8 @@ so the board never goes blank.
 
 ### The live map
 On screens at least 860px wide and 460px tall the map sits beside the arrivals. On smaller
-of those (under 1100px wide or 640px tall) the map's header and legend drop their extra text. The map button in the
+of those (under 1100px wide or 640px tall) the map's header drops the train count. The legend
+under the map is always one line: its hint shows only where it fits. The map button in the
 arrivals pane's top-right corner hides it: the map slides away and the arrivals pane slides to
 the centre, a little wider. The choice is remembered, and while the map is hidden the app
 doesn't download train positions or elevator outages.

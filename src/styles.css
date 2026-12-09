@@ -726,10 +726,14 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-mapclosed .s { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
 .mx-maplegend {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap;
+  /* Always one line: the keys, then the hint if it fits beside them. A hint
+     that doesn't fit wraps onto a second row, which the fixed height and a
+     tall row gap push out of view. */
+  display: flex; align-items: center; justify-content: space-between; gap: 40px 18px; flex-wrap: wrap;
+  height: 18px; overflow: hidden; flex-shrink: 0; white-space: nowrap;
   font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
-.mx-maplegend .keys { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.mx-maplegend .keys { display: flex; gap: 14px; align-items: center; height: 18px; }
 .mx-maplegend .keys span { display: inline-flex; align-items: center; gap: 6px; }
 .mx-maplegend svg { display: block; overflow: visible; }
 .mx-maplegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
@@ -785,10 +789,9 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 }
 
 /* Small map (an open foldable, a small tablet, a short window): tighter
-   padding, and the header and legend drop their extra text so the map itself
-   gets the room. */
+   padding, and the header drops the train count so it fits on one line. */
 @media (min-width: 860px) and (min-height: 460px) and (max-width: 1099px),
        (min-width: 860px) and (min-height: 460px) and (max-height: 640px) {
   .mx-map { padding: 16px 18px; gap: 10px; }
-  .mx-maptitle span, .mx-maplegend .hint { display: none; }
+  .mx-maptitle span { display: none; }
 }
