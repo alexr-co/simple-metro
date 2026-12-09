@@ -603,12 +603,12 @@ body {
 .mx-backdrop .park { fill: var(--park); }
 .mx-backdrop .water { fill: var(--water); }
 .mx-backdrop .road { fill: none; stroke: var(--road); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-.mx-places text {
-  fill: var(--ink); opacity: 0.28; font-family: var(--mono); font-weight: 700; text-anchor: middle;
+.mx-tiles image { image-rendering: auto; }
+.mx-attrib {
+  position: absolute; right: 6px; bottom: 4px; z-index: 2; padding: 1px 5px; border-radius: 3px;
+  font-size: 10px; line-height: 1.4; color: var(--ink); opacity: 0.75; background: color-mix(in srgb, var(--stage) 80%, transparent);
 }
-.mx-places text.water {
-  fill: var(--water-ink); opacity: 1; font-weight: 600; font-style: italic; dominant-baseline: middle;
-}
+.mx-attrib a { color: inherit; }
 .mx-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
 .mx-stage.dark .mx-lines polyline { opacity: 0.92; }
 .mx-lines.focus polyline { opacity: 0.2; }
@@ -622,11 +622,11 @@ body {
 .mx-alertmark .bang { stroke: #16140d; stroke-width: 1.6; stroke-linecap: round; }
 .mx-outmark rect { fill: var(--outage); }
 .mx-outmark path { fill: #fff; }
-.mx-selst circle { fill: none; stroke: var(--ink); stroke-width: 3; }
-.mx-selst .pulse { stroke-width: 2; transform-box: fill-box; transform-origin: center; animation: mxring 2.4s ease-out infinite; }
+.mx-selst circle { fill: none; stroke: var(--ink); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.mx-selst .pulse { stroke-width: 2px; transform-box: fill-box; transform-origin: center; animation: mxring 2.4s ease-out infinite; }
 @keyframes mxring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
 .mx-sthit { fill: transparent; cursor: pointer; }
-.mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5; stroke-opacity: 0.5; }
+.mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5px; stroke-opacity: 0.5; vector-effect: non-scaling-stroke; }
 
 .mx-mtrain { cursor: pointer; transition: transform 1s ease, opacity 0.3s; outline: none; }
 .mx-trains.stale .mx-mtrain { opacity: 0.4; }

@@ -38,7 +38,10 @@ describe('placeVehicle', () => {
     const i = path.findIndex((q) => q[2] === 'A02');
     const [x, y] = path[i + 2];
     expect(path[i + 2][2]).toBeNull();
-    const p = placeVehicle(veh({ lat: PROJ.lat0 - y / PROJ.ky, lon: PROJ.lon0 + x / PROJ.kx }))!;
+    const lon = PROJ.lon0 + (x / (PROJ.r * PROJ.scale)) * 180 / Math.PI;
+    const m0 = Math.log(Math.tan(Math.PI / 4 + (PROJ.lat0 * Math.PI) / 360));
+    const lat = (2 * Math.atan(Math.exp(m0 - y / (PROJ.r * PROJ.scale))) - Math.PI / 2) * 180 / Math.PI;
+    const p = placeVehicle(veh({ lat, lon }))!;
     expect(p.at).toBeNull();
     expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(1);
   });

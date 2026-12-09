@@ -44,12 +44,5 @@ ROUTES = {   # direction-0 order, matching WMATA GTFS direction_id 0
 }
 LINE_OF = {'RD':'RD','OR':'OR','SV_G':'SV','SV_D':'SV','BL':'BL','YL':'YL','GR':'GR'}
 RANK = ['OR','SV','BL','YL','GR','RD']   # left-to-right order on shared track (facing direction 0)
-PITCH = 6                                # map units between lines on shared track
+PITCH = 1                                # slot spacing (the app sets the on-screen width)
 def mid(c): return ALIAS.get(c,c)
-
-# ── Backdrop names (the shapes come from geo.json). ──
-# (text, lat, lon): centred.
-PLACES = [('WASHINGTON',38.958,-77.037),('DC',38.951,-77.037),('MARYLAND',39.03,-76.98),
-          ('MARYLAND',38.82,-76.87),('VIRGINIA',38.82,-77.21),('VIRGINIA',38.86,-77.36)]
-# (text, lat, lon, angle): centred on the river.
-WATER = [('POTOMAC RIVER',38.812,-77.036,-78),('ANACOSTIA RIVER',38.877,-76.972,-40)]

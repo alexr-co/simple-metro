@@ -1,11 +1,16 @@
-/* Desktop map: the whole system at its real proportions, with every train
-   in service drawn where it is. Centred on the selected station; drag to look around.
-   Station markers pick a station; trains can be followed. */
+/* Desktop map: the whole system at its real proportions over a street map,
+   with every train in service drawn where it is. Centred on the selected
+   station; drag to look around. Station markers pick a station; trains can be
+   followed. */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { LINES, type ElevatorOutage, type LineCode } from './lib/metro-data';
 import { VIEW, ROUTES, MARKERS, BACKDROP } from './lib/system-map';
-import { LABEL_PX, PLACE_PX, markerExtent, placeLabels } from './lib/map-labels';
+import { LABEL_PX, placeLabels } from './lib/map-labels';
+import {
+  dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
+  pitchPx, ringRadiusPx, tileZoom, tilesFor, trainRadiusPx,
+} from './lib/map-geometry';
 import { STATION_XY, mapId, type Placed } from './lib/train-position';
 import { useNowSecond } from './lib/now';
 
@@ -16,24 +21,25 @@ export interface MapTrain {
 }
 type Status = 'loading' | 'live' | 'reconnecting' | 'error';
 
-// Zoom levels as how many map units (150 to the km) fit across the map. The
-// first shows the whole system; the default fits downtown.
-const ZOOM_WIDTHS = [VIEW.w * 1.02, 4500, 2400, 1300, 750, 420];
+// Zoom levels as how many map units (150 to the km) fit across the map,
+// after level 0, which fits the whole system in the window. The default fits
+// downtown; the closest shows streets and buildings.
+const ZOOM_WIDTHS = [4500, 2400, 1300, 750, 420, 220, 120];
+const ZOOMS = ZOOM_WIDTHS.length + 1;
 const DEFAULT_ZOOM = 4;
-const LS_ZOOM = 'simply-wmata.mapzoom2';   // new key: the old levels were for the schematic
+const FIT_PAD_PX = 28;          // space around the whole system at level 0
+const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
+// Basemap: Stadia Maps' muted OpenStreetMap style, light or dark to match the
+// theme. Free for localhost; a live site's domain must be added to a Stadia
+// account (no key in the code).
+const TILE_URL = (z: number, x: number, y: number, dark: boolean, retina: boolean) =>
+  `https://tiles.stadiamaps.com/tiles/${dark ? 'alidade_smooth_dark' : 'alidade_smooth'}/${z}/${x}/${y}${retina ? '@2x' : ''}.png`;
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
   RD: '200,16,46', OR: '224,122,0', SV: '150,160,164', BL: '30,140,230', YL: '242,195,0', GR: '0,169,79',
 };
-const TRAIN_R = 6.5;          // map units, at the default zoom and closer
-const MIN_TRAIN_PX = 4.5;     // …but never smaller than this on screen
-const LINE_W = 5;              // map units…
-const MIN_LINE_PX = 2.2;       // …but never thinner than this on screen
-const DOT_R = 5.5;             // a plain station's radius, map units…
-const MIN_DOT_PX = 2.6;        // …but never smaller than this on screen
-const WATER_PX = 10;           // river names, on screen…
-const WATER_MIN_SCALE = 0.5;   // …once zoomed in enough that they fit on the river
+const TRAIN_R = 6.5;           // the train symbol is drawn at this radius, then scaled
 const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
 const RESIZE_SETTLE_MS = 200;  // a resize counts as over after this long without changes
 
@@ -46,7 +52,7 @@ function badgeCorners(side: [number, number] | undefined): [number, number][] {
 
 function savedZoom(): number {
   const z = Number(localStorage.getItem(LS_ZOOM));
-  return Number.isInteger(z) && z >= 0 && z < ZOOM_WIDTHS.length && localStorage.getItem(LS_ZOOM) !== null ? z : DEFAULT_ZOOM;
+  return Number.isInteger(z) && z >= 0 && z < ZOOMS && localStorage.getItem(LS_ZOOM) !== null ? z : DEFAULT_ZOOM;
 }
 
 function AgeChip({ updatedAt }: { updatedAt: number }) {
@@ -96,7 +102,7 @@ export default function SystemMap({
 
   const [zoom, setZoomState] = useState(savedZoom);
   const setZoom = (z: number) => {
-    const next = Math.min(ZOOM_WIDTHS.length - 1, Math.max(0, z));
+    const next = Math.min(ZOOMS - 1, Math.max(0, z));
     setZoomState(next);
     localStorage.setItem(LS_ZOOM, String(next));
   };
@@ -107,7 +113,11 @@ export default function SystemMap({
   const [centeredOn, setCenteredOn] = useState(station);
   if (centeredOn !== station) { setCenteredOn(station); setCenter(null); }
 
-  const W = ZOOM_WIDTHS[zoom];
+  // Level 0 fits the stations into the window both ways, with a margin.
+  const fitK = size.w > 0
+    ? Math.min((size.w - 2 * FIT_PAD_PX) / VIEW.w, (size.h - 2 * FIT_PAD_PX) / VIEW.h)
+    : 1;
+  const W = zoom === 0 ? size.w / fitK : ZOOM_WIDTHS[zoom - 1];
   const k = size.w > 0 ? size.w / W : 1;
   const H = size.h / k;
   const target = center ?? STATION_XY.get(station) ?? { x: 0, y: 0 };
@@ -149,14 +159,20 @@ export default function SystemMap({
   const sel = trains.find((t) => t.p.v.id === selected) ?? null;
   const focusLine = sel?.p.v.line ?? null;
   const stale = status === 'reconnecting' || status === 'error';
-  const r = Math.max(TRAIN_R, MIN_TRAIN_PX / k);
+  // Lines, stations and trains have on-screen sizes; in map units they're px / k.
+  const r = trainRadiusPx(k) / k;
   const f = r / TRAIN_R;
-  const g = Math.max(1, MIN_DOT_PX / (DOT_R * k));   // markers grow when zoomed far out
-  const lineW = Math.max(LINE_W, MIN_LINE_PX / k);
-  // Labels are re-placed only when the scale changes noticeably (not every
-  // frame of a window resize).
+  // Line offsets and labels are recomputed only when the scale changes
+  // noticeably (not every frame of a window resize).
   const kq = Math.exp(Math.round(Math.log(k) * 12) / 12);
-  const { labels, places } = useMemo(() => placeLabels(kq, Math.max(1, MIN_DOT_PX / (DOT_R * kq)), station), [kq, station]);
+  const tracks = useMemo(() => ROUTES.map((rt) => offsetPath(rt, pitchPx(kq) / kq)), [kq]);
+  // At level 0 the view doesn't move, so labels are kept inside it.
+  const fitBox = zoom === 0
+    ? [cx - W / 2, cy - H / 2, cx + W / 2, cy + H / 2].map((v) => Math.round(v)) as [number, number, number, number]
+    : null;
+  const fitKey = fitBox?.join(',') ?? '';
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fitBox is captured via fitKey
+  const labels = useMemo(() => placeLabels(kq, station, fitBox ?? undefined), [kq, station, fitKey]);
   const labelSide = new Map(labels.map((lb) => [lb.id, lb.side]));
   const outageIds = new Set(outages.map((o) => mapId(o.station)));
   const outageText = (id: string) => outages.filter((o) => mapId(o.station) === id)
@@ -165,6 +181,17 @@ export default function SystemMap({
     LINE_ORDER.indexOf(a.p.v.line) - LINE_ORDER.indexOf(b.p.v.line) || a.p.v.dir - b.p.v.dir || a.p.s - b.p.s);
   const selXY = STATION_XY.get(station);
   const markerById = new Map(MARKERS.map((m) => [m.id, m]));
+  const selMarker = markerById.get(station);
+
+  // Basemap tiles for the visible area (and a margin), plus a coarser layer
+  // underneath that fills in while the sharp tiles load.
+  const retina = typeof window !== 'undefined' && window.devicePixelRatio > 1;
+  const tz = tileZoom(k);
+  const mx = W * 0.15, my = H * 0.15;
+  const tiles = size.w > 0
+    ? [...tilesFor(Math.max(0, tz - 2), cx - W / 2 - mx, cy - H / 2 - my, cx + W / 2 + mx, cy + H / 2 + my),
+       ...tilesFor(tz, cx - W / 2 - mx, cy - H / 2 - my, cx + W / 2 + mx, cy + H / 2 + my)]
+    : [];
 
   let chip: ReactNode = null;
   if (!hasData) chip = status === 'error' ? 'Train positions unavailable' : 'Loading train positions…';
@@ -180,7 +207,7 @@ export default function SystemMap({
         </div>
         <div className="mx-mapbtns">
           <button type="button" onClick={() => setZoom(zoom - 1)} disabled={zoom === 0} aria-label="Zoom out">−</button>
-          <button type="button" onClick={() => setZoom(zoom + 1)} disabled={zoom === ZOOM_WIDTHS.length - 1} aria-label="Zoom in">+</button>
+          <button type="button" onClick={() => setZoom(zoom + 1)} disabled={zoom === ZOOMS - 1} aria-label="Zoom in">+</button>
           <button type="button" className="wide" onClick={() => { setCenter(null); setZoom(DEFAULT_ZOOM); }}>Recenter</button>
         </div>
       </div>
@@ -200,27 +227,28 @@ export default function SystemMap({
                 <path className="water" d={BACKDROP.water} />
                 <path className="road" d={BACKDROP.roads} />
               </g>
-              <g className="mx-places" aria-hidden="true">
-                {places.map((i) => {
-                  const pl = BACKDROP.places[i];
-                  return <text key={i} x={pl.x} y={pl.y} fontSize={PLACE_PX / k} letterSpacing={3 / k}>{pl.text}</text>;
-                })}
-                {k >= WATER_MIN_SCALE && BACKDROP.waterNames.map((w, i) => (
-                  <text key={i} className="water" transform={`translate(${w.x} ${w.y}) rotate(${w.angle})`}
-                        fontSize={WATER_PX / k} letterSpacing={1.5 / k}>{w.text}</text>
+              <g className="mx-tiles" aria-hidden="true">
+                {tiles.map((t) => (
+                  <image key={`${t.z}/${t.x}/${t.y}`} href={TILE_URL(t.z, t.x, t.y, dark, retina)}
+                         x={t.left} y={t.top} width={t.size * 1.002} height={t.size * 1.002} preserveAspectRatio="none" />
                 ))}
               </g>
               <g className={'mx-lines' + (focusLine ? ' focus' : '')} aria-hidden="true">
-                {DRAW_ORDER.flatMap((l) => ROUTES.filter((rt) => rt.line === l).map((rt, i) => (
-                  <polyline key={l + i} points={rt.path.map(([x, y]) => `${x},${y}`).join(' ')}
-                            stroke={LINES[l].color} strokeWidth={lineW} className={focusLine === l ? 'on' : ''} />
+                {DRAW_ORDER.flatMap((l) => ROUTES.map((rt, i) => rt.line === l && (
+                  <polyline key={i} points={tracks[i].map(([x, y]) => `${x},${y}`).join(' ')}
+                            stroke={LINES[l].color} strokeWidth={lineWidthPx(k) / k} className={focusLine === l ? 'on' : ''} />
                 )))}
               </g>
-              <g className="mx-stations" aria-hidden="true" style={{ strokeWidth: 2 * g }}>
-                {MARKERS.map((m) => m.kind === 'pill'
-                  ? <rect key={m.id} x={-m.len * g / 2} y={-6 * g} width={m.len * g} height={12 * g} rx={6 * g}
-                          transform={`translate(${m.x} ${m.y}) rotate(${m.ang})`} />
-                  : <circle key={m.id} cx={m.x} cy={m.y} r={m.r * g} className={m.kind} />)}
+              <g className="mx-stations" aria-hidden="true" style={{ strokeWidth: markerStrokePx(k) / k }}>
+                {MARKERS.map((m) => {
+                  if (m.kind === 'pill') {
+                    const len = pillLengthPx(m, k) / k, th = pillThicknessPx(k) / k;
+                    return <rect key={m.id} x={-len / 2} y={-th / 2} width={len} height={th} rx={th / 2}
+                                 transform={`translate(${m.x} ${m.y}) rotate(${m.ang})`} />;
+                  }
+                  const rr = (m.kind === 'ring' ? ringRadiusPx(m, k) : dotRadiusPx(k)) / k;
+                  return <circle key={m.id} cx={m.x} cy={m.y} r={rr} className={m.kind} />;
+                })}
               </g>
               <g className="mx-labels" aria-hidden="true" fontSize={LABEL_PX / k} letterSpacing={0.6 / k}
                  strokeWidth={3 / k}>
@@ -233,7 +261,7 @@ export default function SystemMap({
                 {[...alertStations].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const m = markerById.get(id); if (!m) return null;
-                  const e = markerExtent(m, g) + 6 * f;
+                  const e = markerExtentPx(m, k) / k + 6 * f;
                   const [dx, dy] = badgeCorners(labelSide.get(id))[0];
                   return (
                     <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
@@ -246,7 +274,7 @@ export default function SystemMap({
                 {[...outageIds].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const m = markerById.get(id); if (!m) return null;
-                  const e = markerExtent(m, g) + 6 * f;
+                  const e = markerExtentPx(m, k) / k + 6 * f;
                   const [dx, dy] = badgeCorners(labelSide.get(id))[alertStations.has(id) ? 1 : 0];
                   return (
                     <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">
@@ -259,14 +287,14 @@ export default function SystemMap({
               </g>
               {selXY && (
                 <g aria-hidden="true" transform={`translate(${selXY.x} ${selXY.y})`} className="mx-selst">
-                  <circle r={Math.max(20, 9 / k)} className="pulse" />
-                  <circle r={Math.max(20, 9 / k)} />
+                  <circle r={((selMarker ? markerExtentPx(selMarker, k) : 6) + 9) / k} className="pulse" />
+                  <circle r={((selMarker ? markerExtentPx(selMarker, k) : 6) + 9) / k} />
                 </g>
               )}
               {/* Station hit targets. Mouse only: the station picker is the keyboard route. */}
               <g>
                 {MARKERS.map((m) => (
-                  <circle key={m.id} cx={m.x} cy={m.y} r={Math.max(14, 9 / k)} className="mx-sthit"
+                  <circle key={m.id} cx={m.x} cy={m.y} r={Math.max(10, markerExtentPx(m, k) + 5) / k} className="mx-sthit"
                           onClick={click(() => onPickStation(m.id))}>
                     <title>{nameOf(m.id)}</title>
                   </circle>
@@ -321,6 +349,11 @@ export default function SystemMap({
             </g>
           </svg>
         )}
+        <div className="mx-attrib">
+          © <a href="https://stadiamaps.com/" target="_blank" rel="noreferrer">Stadia Maps</a>
+          {' '}© <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
+          {' '}© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+        </div>
         {chip && <div className="mx-mapchip">{chip}</div>}
         {closed && (
           <div className="mx-mapclosed">

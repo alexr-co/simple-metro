@@ -11,7 +11,7 @@ export const mapId = (code: string): string => MAP_ALIAS[code] ?? code;
 export const STATION_XY: ReadonlyMap<string, { x: number; y: number }> =
   new Map(MARKERS.map((m) => [m.id, { x: m.x, y: m.y }]));
 
-// A route walked in one direction: its offset track with cumulative
+// A route walked in one direction: its track's centre line with cumulative
 // distances, and how far along it each station is.
 interface Directed {
   line: LineCode;
@@ -57,8 +57,11 @@ function pointAt(d: Directed, s: number): { x: number; y: number; angle: number 
 }
 
 /** lat/lon → map units. */
-export const project = (lat: number, lon: number): { x: number; y: number } =>
-  ({ x: (lon - PROJ.lon0) * PROJ.kx, y: -(lat - PROJ.lat0) * PROJ.ky });
+const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+export const project = (lat: number, lon: number): { x: number; y: number } => ({
+  x: PROJ.r * ((lon - PROJ.lon0) * Math.PI / 180) * PROJ.scale,
+  y: -PROJ.r * (mercY(lat) - mercY(PROJ.lat0)) * PROJ.scale,
+});
 
 // How far along the track a GPS fix is, between distances s0 and s1 (the
 // previous and next stations): the closest point of that stretch. null

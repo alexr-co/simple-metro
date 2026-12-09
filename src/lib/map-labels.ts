@@ -10,7 +10,8 @@
    (the label's halo keeps it readable) rather than go missing, and the
    selected station is always named. */
 
-import { BACKDROP, MARKERS, NAMES, ROUTES, type Marker } from './system-map';
+import { MARKERS, NAMES, ROUTES, type Marker } from './system-map';
+import { markerExtentPx } from './map-geometry';
 
 export interface PlacedLabel {
   id: string;
@@ -21,8 +22,6 @@ export interface PlacedLabel {
 }
 
 export const LABEL_PX = 11;      // on-screen font size
-export const PLACE_PX = 12;      // place names (WASHINGTON, VIRGINIA…), on screen
-const PLACE_TRACK_PX = 3;
 const CHAR_W = 0.62;             // monospace advance, as a fraction of font size
 const TRACK_PX = 0.6;            // letter spacing
 const GAP_PX = 4;                // between a marker and its label
@@ -30,11 +29,6 @@ const PAD_PX = 2;                // clearance around labels when testing overlap
 
 type Box = [number, number, number, number];   // x0, y0, x1, y1
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-
-/** Half the size of a marker, in map units, at marker scale g. */
-export function markerExtent(m: Marker, g: number): number {
-  return (m.kind === 'pill' ? m.len / 2 : m.r) * g;
-}
 
 // Every line segment, bucketed into a coarse grid for fast box queries.
 const CELL = 120;
@@ -83,10 +77,10 @@ function crossesLine(b: Box): boolean {
 // Spots to try around a marker, best first: right, left, the diagonals, above, below.
 const SIDES: [number, number][] = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1], [0, -1], [0, 1]];
 
-/** Labels that fit at scale k (screen px per map unit) with markers drawn
-    at scale g, keeping `selected` (a map id) first; and which place names
-    (BACKDROP.places, by index) fit around them. */
-export function placeLabels(k: number, g: number, selected: string): { labels: PlacedLabel[]; places: number[] } {
+/** Labels that fit at scale k (screen px per map unit), keeping `selected`
+    (a map id) first. With `bounds` (map units: x0, y0, x1, y1), labels also
+    stay inside it: used for the whole-system view, which doesn't move. */
+export function placeLabels(k: number, selected: string, bounds?: Box): PlacedLabel[] {
   const fs = LABEL_PX / k, gap = GAP_PX / k, pad = PAD_PX / k;
   const charW = fs * CHAR_W + TRACK_PX / k;
   const byId = new Map(MARKERS.map((m) => [m.id, m]));
@@ -96,14 +90,14 @@ export function placeLabels(k: number, g: number, selected: string): { labels: P
   const order = [...MARKERS].sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b));
 
   const taken: Box[] = MARKERS.map((m) => {
-    const e = markerExtent(m, g) + pad;
+    const e = markerExtentPx(m, k) / k + pad;
     return [m.x - e, m.y - e, m.x + e, m.y + e];
   });
   const out: PlacedLabel[] = [];
   for (const m of order) {
     const text = NAMES[m.id]?.text;
     if (!text) continue;
-    const e = markerExtent(m, g);
+    const e = markerExtentPx(m, k) / k;
     const w = text.length * charW;
     const self = MARKERS.indexOf(m);
     let fallback: { label: PlacedLabel; box: Box } | null = null;
@@ -117,8 +111,9 @@ export function placeLabels(k: number, g: number, selected: string): { labels: P
       const x0 = anchor === 'start' ? ax : anchor === 'end' ? ax - w : ax - w / 2;
       const box: Box = [x0 - pad, midY - fs * 0.5 - pad, x0 + w + pad, midY + fs * 0.5 + pad];
       const label: PlacedLabel = { id: m.id, x: ax, y: midY + fs * 0.36, anchor, text, side: [sx, sy] };
-      first ??= { label, box };
-      if (taken.some((t, i) => i !== self && overlaps(t, box))) continue;
+      const inside = !bounds || (box[0] >= bounds[0] && box[1] >= bounds[1] && box[2] <= bounds[2] && box[3] <= bounds[3]);
+      if (inside) first ??= { label, box };
+      if (!inside || taken.some((t, i) => i !== self && overlaps(t, box))) continue;
       if (!crossesLine(box)) { chosen = { label, box }; break; }
       fallback ??= { label, box };
     }
@@ -126,14 +121,5 @@ export function placeLabels(k: number, g: number, selected: string): { labels: P
     if (!chosen && rank(m) === 0) chosen = first;   // the selected station is always named
     if (chosen) { out.push(chosen.label); taken.push(chosen.box); }
   }
-  // Place names are faint background text: shown only where they're clear
-  // of every station, label and line.
-  const places: number[] = [];
-  const pfs = PLACE_PX / k;
-  BACKDROP.places.forEach((pl, i) => {
-    const w = pl.text.length * (pfs * CHAR_W + PLACE_TRACK_PX / k);
-    const box: Box = [pl.x - w / 2 - pad, pl.y - pfs * 0.8 - pad, pl.x + w / 2 + pad, pl.y + pfs * 0.2 + pad];
-    if (!taken.some((t) => overlaps(t, box)) && !crossesLine(box)) { places.push(i); taken.push(box); }
-  });
-  return { labels: out, places };
+  return out;
 }
