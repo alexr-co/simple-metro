@@ -14,9 +14,14 @@
  * GetPrediction endpoint. GetPrediction is kept only as a fallback if the
  * GTFS-RT feed is unavailable.
  *
+ * The same refresh also reads the VehiclePositions feed: every train's line,
+ * direction, current or next stop and GPS position. That's where car counts
+ * come from, and it's what the desktop map draws.
+ *
  * Routes: /board/:codes (what the app polls: predictions + incidents in one
- * request), /stations, /incidents, /station-times/:codes, /elevator/:codes,
- * /health.
+ * request; add ?vehicles=1 for every train's position too), /stations,
+ * /incidents, /station-times/:codes, /elevator (all stations) or
+ * /elevator/:codes, /health.
  */
 
 import { DurableObject } from 'cloudflare:workers';
@@ -47,20 +52,39 @@ interface Train {
   loc: string;
 }
 interface Incident { lines: LineCode[]; type: string; text: string }
+// A train in service, from VehiclePositions.
+interface Vehicle {
+  id: string;              // GTFS trip_id
+  line: LineCode;
+  dir: 0 | 1;              // GTFS direction_id
+  stop: string;            // platform code of the stop it's at or heading to
+  at: boolean;             // true: stopped at `stop`; false: on its way there
+  lat: number | null;
+  lon: number | null;
+  cars: number | null;
+  dest: string | null;     // platform code of the trip's last stop, from TripUpdates
+}
+// One refresh's worth of live data: every platform's predictions and every
+// train's position, fetched together.
+interface Live { trains: Train[]; vehicles: Vehicle[] }
 // Everything the arrivals board needs in one round trip. `ts` is when the
 // predictions were fetched (their `min` values are baked in then), so it's
 // the honest "updated" time. `nextInMs` is how long until they go stale;
 // it's relative (computed at read time) so client clock skew can't throw off
 // poll timing.
-interface Board { trains: Train[]; incidents: Incident[]; ts: number; nextInMs: number }
+interface Board {
+  trains: Train[]; incidents: Incident[]; ts: number; nextInMs: number;
+  vehicles?: Vehicle[];    // only when asked for (?vehicles=1)
+}
 
 // ── cache freshness ─────────────────────────────────────────────────────────
 // How old each stored piece of data may be before the next request for it
-// fetches a fresh copy. Predictions: WMATA regenerates its rail GTFS-RT feeds
-// about every 5s (measured Oct 2026: median gap 5s for both TripUpdates and
-// VehiclePositions), so anything fresher gains nothing.
+// fetches a fresh copy. Live (predictions and train positions): WMATA
+// regenerates its rail GTFS-RT feeds about every 5s (measured Oct 2026: median
+// gap 5s for both TripUpdates and VehiclePositions), so anything fresher gains
+// nothing.
 const MAX_AGE_MS = {
-  predictions: 5_000,
+  live: 5_000,
   incidents: 60_000,
   elevator: 5 * 60_000,
   stations: 24 * 60 * 60_000,
@@ -133,22 +157,24 @@ export class WmataCache extends DurableObject<Env> {
       await ctx.storage.delete([
         'predictions', 'predictions:all', 'predictions:ts',
         'incidents', 'stations', 'stationtimes', 'elevator',
+        'cache:predictions',   // renamed to cache:live when train positions were added
       ]);
     });
   }
 
-  async getBoard(codes: string[]): Promise<Board> {
+  async getBoard(codes: string[], withVehicles = false): Promise<Board> {
     // Incidents are best-effort: the board still works without them.
-    const [predictions, incidents] = await Promise.all([
-      this.load('predictions', () => this.fetchPredictions()),
+    const [live, incidents] = await Promise.all([
+      this.load('live', () => this.fetchLive()),
       this.load('incidents', () => fetchIncidents(this.env))
         .then((c) => c.value, () => [] as Incident[]),
     ]);
     return {
-      trains: filterTrains(predictions.value, codes),
+      trains: filterTrains(live.value.trains, codes),
       incidents,
-      ts: predictions.ts,
-      nextInMs: Math.max(0, predictions.ts + MAX_AGE_MS.predictions - Date.now()),
+      ts: live.ts,
+      nextInMs: Math.max(0, live.ts + MAX_AGE_MS.live - Date.now()),
+      ...(withVehicles ? { vehicles: live.value.vehicles } : {}),
     };
   }
   async getStations(): Promise<Station[]> {
@@ -162,9 +188,10 @@ export class WmataCache extends DurableObject<Env> {
       async () => fetchStationTimes(this.env, await this.codeToName()));
     return subsetStationTimes(all.value, codes);
   }
-  async getElevator(codes: string[]): Promise<ElevatorOutage[]> {
+  // codes = null: every station's outages.
+  async getElevator(codes: string[] | null): Promise<ElevatorOutage[]> {
     const all = await this.load('elevator', () => fetchElevator(this.env));
-    return filterElevator(all.value, codes);
+    return codes ? filterElevator(all.value, codes) : all.value;
   }
 
   // Returns the stored copy of `key` if it's younger than its max age;
@@ -216,8 +243,9 @@ export class WmataCache extends DurableObject<Env> {
 
   // GTFS-RT TripUpdates (real predictions, full horizon, all trains), with
   // the legacy GetPrediction endpoint (nearest ~3 per platform) as a fallback
-  // so the board never goes blank if the protobuf feed hiccups.
-  private async fetchPredictions(): Promise<Train[]> {
+  // so the board never goes blank if the protobuf feed hiccups. Train
+  // positions (VehiclePositions) are fetched alongside.
+  private async fetchLive(): Promise<Live> {
     // Destination names resolve against the station list. If it's
     // unavailable, predictions are still served with WMATA's raw names.
     let codeToName = new Map<string, string>();
@@ -229,24 +257,26 @@ export class WmataCache extends DurableObject<Env> {
       console.warn('stations unavailable for prediction enrichment; keeping raw dest', e);
     }
 
-    try {
-      // Car counts (VehiclePositions) are a best-effort side channel: if that
-      // feed fails we still serve predictions, just without the "N car" line.
-      const [trips, carsByTrip] = await Promise.all([
-        fetchTripUpdates(this.env),
-        fetchVehicleCars(this.env).catch((e) => {
-          console.warn('vehiclepositions failed; serving without car counts', e);
-          return new Map<string, number>();
-        }),
-      ]);
-      if (trips.length === 0) throw new Error('empty tripupdates feed');
-      return tripsToTrains(trips, Date.now() / 1000, codeToName, carsByTrip);
-    } catch (e) {
-      console.warn('gtfs-rt tripupdates failed; falling back to GetPrediction', e);
-      // The fuzzy index is only needed on this path, so it's built here.
-      return enrichPredictions(
-        await fetchAllPredictions(this.env), codeToName, buildFuzzyIndex(stationsForFuzzy));
+    // VehiclePositions is best-effort: if it fails, predictions are still
+    // served, just without car counts, and the map shows no trains.
+    const [trips, positions] = await Promise.all([
+      fetchTripUpdates(this.env).catch((e) => {
+        console.warn('gtfs-rt tripupdates failed; falling back to GetPrediction', e);
+        return [] as GtfsTrip[];
+      }),
+      fetchVehiclePositions(this.env).catch((e) => {
+        console.warn('vehiclepositions failed; serving without car counts or positions', e);
+        return [] as GtfsVehicle[];
+      }),
+    ]);
+    const vehicles = toVehicles(positions, trips);
+    if (trips.length > 0) {
+      return { trains: tripsToTrains(trips, Date.now() / 1000, codeToName, carsByTrip(positions)), vehicles };
     }
+    // The fuzzy index is only needed on this path, so it's built here.
+    const trains = enrichPredictions(
+      await fetchAllPredictions(this.env), codeToName, buildFuzzyIndex(stationsForFuzzy));
+    return { trains, vehicles };
   }
 }
 
@@ -415,9 +445,14 @@ function adaptElevator(raw: RawElevator[]): ElevatorOutage[] {
 //   StopTimeUpdate  { StopTimeEvent arrival = 2; StopTimeEvent departure = 3; string stop_id = 4 }
 //   StopTimeEvent   { int64 time = 2 }
 //
-// Car count comes from a companion feed, VehiclePositions, joined by trip_id:
+// Train positions and car counts come from a companion feed, VehiclePositions
+// (car counts are joined to predictions by trip_id):
 //   FeedEntity      { VehiclePosition vehicle = 4 }
-//   VehiclePosition { TripDescriptor trip = 1; VehicleDescriptor vehicle = 8 }
+//   VehiclePosition { TripDescriptor trip = 1; Position position = 2;
+//                     VehicleStopStatus current_status = 4; string stop_id = 7;
+//                     VehicleDescriptor vehicle = 8 }
+//   Position        { float latitude = 1; float longitude = 2 }
+//   VehicleStopStatus: INCOMING_AT = 0, STOPPED_AT = 1, IN_TRANSIT_TO = 2 (default)
 //   VehicleDescriptor { string license_plate = 3 }   // "8_7610-7611…" → 8 cars
 // WMATA leaves the standard multi_carriage_details empty but encodes the consist
 // size as the license_plate prefix (verified to always equal the actual car
@@ -528,17 +563,24 @@ function parseTripUpdateFeed(buf: Uint8Array): GtfsTrip[] {
   return trips;
 }
 
-// VehiclePositions → a trip_id → car-count map. Reads just the two fields we
-// need: the trip descriptor's trip_id (the join key) and the vehicle
-// descriptor's license_plate (whose "<n>_…" prefix is the car count).
-function tripIdOf(c: Cursor): string | undefined {
-  let id: string | undefined;
+// VehiclePositions → one entry per vehicle, with just the fields we use.
+interface GtfsVehicle {
+  tripId?: string; routeId?: string; directionId?: number;
+  stop?: string; status: number; lat?: number; lon?: number; cars?: number;
+}
+const STOPPED_AT = 1;
+function readFloat32(c: Cursor): number {
+  const v = new DataView(c.buf.buffer, c.buf.byteOffset + c.pos, 4).getFloat32(0, true);
+  c.pos += 4;
+  return v;
+}
+function parsePosition(c: Cursor, v: GtfsVehicle): void {
   while (c.pos < c.buf.length) {
     const { field, wire } = readTag(c);
-    if (field === 1 && wire === 2) id = readString(c);
+    if (field === 1 && wire === 5) v.lat = readFloat32(c);
+    else if (field === 2 && wire === 5) v.lon = readFloat32(c);
     else skipField(c, wire);
   }
-  return id;
 }
 function carCountOf(c: Cursor): number | undefined {   // VehicleDescriptor
   let lp: string | undefined;
@@ -548,33 +590,69 @@ function carCountOf(c: Cursor): number | undefined {   // VehicleDescriptor
     else skipField(c, wire);
   }
   const m = lp ? /^(\d+)_/.exec(lp) : null;
-  return m ? Number(m[1]) : undefined;
+  return m && Number(m[1]) > 0 ? Number(m[1]) : undefined;
 }
-function parseVehiclePosition(c: Cursor): { tripId?: string; cars?: number } {
-  let tripId: string | undefined, cars: number | undefined;
+function parseVehiclePosition(c: Cursor): GtfsVehicle {
+  const v: GtfsVehicle = { status: 2 };
   while (c.pos < c.buf.length) {
     const { field, wire } = readTag(c);
-    if (field === 1 && wire === 2) tripId = tripIdOf(readMessage(c));       // trip descriptor
-    else if (field === 8 && wire === 2) cars = carCountOf(readMessage(c));  // vehicle descriptor
+    if (field === 1 && wire === 2) {                 // trip descriptor
+      const trip: GtfsTrip = { stops: [] };
+      parseTripDescriptor(readMessage(c), trip);
+      v.tripId = trip.tripId; v.routeId = trip.routeId; v.directionId = trip.directionId;
+    } else if (field === 2 && wire === 2) parsePosition(readMessage(c), v);
+    else if (field === 4 && wire === 0) v.status = readVarint(c);
+    else if (field === 7 && wire === 2) v.stop = stationCode(readString(c));
+    else if (field === 8 && wire === 2) v.cars = carCountOf(readMessage(c));
     else skipField(c, wire);
   }
-  return { tripId, cars };
+  return v;
 }
-function parseVehiclePositionFeed(buf: Uint8Array): Map<string, number> {
+function parseVehiclePositionFeed(buf: Uint8Array): GtfsVehicle[] {
   const c: Cursor = { buf, pos: 0 };
-  const out = new Map<string, number>();
+  const out: GtfsVehicle[] = [];
   while (c.pos < c.buf.length) {
     const { field, wire } = readTag(c);
     if (field === 2 && wire === 2) {              // FeedEntity
       const ent = readMessage(c);
       while (ent.pos < ent.buf.length) {
         const t = readTag(ent);
-        if (t.field === 4 && t.wire === 2) {       // FeedEntity.vehicle
-          const { tripId, cars } = parseVehiclePosition(readMessage(ent));
-          if (tripId && cars && cars > 0) out.set(tripId, cars);
-        } else skipField(ent, t.wire);
+        if (t.field === 4 && t.wire === 2) out.push(parseVehiclePosition(readMessage(ent)));
+        else skipField(ent, t.wire);
       }
     } else skipField(c, wire);
+  }
+  return out;
+}
+
+// trip_id → car count, for the prediction rows.
+function carsByTrip(vehicles: GtfsVehicle[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const v of vehicles) if (v.tripId && v.cars) out.set(v.tripId, v.cars);
+  return out;
+}
+
+// Trains in passenger service, for the map. Skips trains without a line
+// (route "NR": not in service) or a known stop. The destination is the last
+// stop of the same trip in TripUpdates.
+function toVehicles(positions: GtfsVehicle[], trips: GtfsTrip[]): Vehicle[] {
+  const destByTrip = new Map<string, string>();
+  for (const t of trips) {
+    const last = t.stops.filter((s) => s.code).at(-1)?.code;
+    if (t.tripId && last) destByTrip.set(t.tripId, last);
+  }
+  const out: Vehicle[] = [];
+  for (const v of positions) {
+    const line = v.routeId ? ROUTE_TO_LINE[v.routeId] : undefined;
+    if (!line || !v.stop || !v.tripId) continue;
+    const hasFix = v.lat != null && v.lon != null && v.lat !== 0 && v.lon !== 0;
+    out.push({
+      id: v.tripId, line, dir: v.directionId === 1 ? 1 : 0, stop: v.stop,
+      at: v.status === STOPPED_AT,
+      lat: hasFix ? Math.round(v.lat! * 1e5) / 1e5 : null,
+      lon: hasFix ? Math.round(v.lon! * 1e5) / 1e5 : null,
+      cars: v.cars ?? null, dest: destByTrip.get(v.tripId) ?? null,
+    });
   }
   return out;
 }
@@ -592,7 +670,7 @@ const ROUTE_TO_LINE: Record<string, LineCode> = {
 // How far out to surface predictions, and the per-platform-direction row cap.
 // The cap bounds the stored snapshot: the whole system lives in one Durable
 // Object value (128 KiB limit), and 186 platform-directions × this cap × ~100
-// bytes/row must stay well under it. 5 keeps us ~85 KiB and still reaches the
+// bytes/row, plus ~10 KiB of train positions, must stay well under it. 5 keeps us ~85 KiB and still reaches the
 // next train of each line at busy shared platforms (e.g. the 2nd Franconia at
 // Pentagon City). The frontend slices to 6, so it renders whatever it's given.
 const FEED_HORIZON_MIN = 45;
@@ -765,7 +843,7 @@ async function fetchTripUpdates(env: Env): Promise<GtfsTrip[]> {
   if (!r.ok) throw new Error(`WMATA ${r.status} ${r.statusText} for gtfs tripupdates`);
   return parseTripUpdateFeed(new Uint8Array(await r.arrayBuffer()));
 }
-async function fetchVehicleCars(env: Env): Promise<Map<string, number>> {
+async function fetchVehiclePositions(env: Env): Promise<GtfsVehicle[]> {
   const r = await fetch(`${WMATA_BASE}/gtfs/rail-gtfsrt-vehiclepositions.pb`, {
     headers: { api_key: env.WMATA_KEY },
   });
@@ -868,7 +946,8 @@ export default {
       return json({ error: 'method_not_allowed' }, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
 
-    const path = subPath(new URL(req.url).pathname);
+    const url = new URL(req.url);
+    const path = subPath(url.pathname);
     if (path === null) return json({ error: 'not_found' }, { status: 404 });
 
     try {
@@ -886,9 +965,10 @@ export default {
       if (boardMatch) {
         const codes = parseCodes(boardMatch[1]);
         if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
+        const withVehicles = url.searchParams.get('vehicles') === '1';
         // no-store: clients time each poll for just after the snapshot goes
         // stale, so a cached copy would only hand them the one they have.
-        return json(await c.getBoard(codes), { cacheControl: 'no-store' });
+        return json(await c.getBoard(codes, withVehicles), { cacheControl: 'no-store' });
       }
 
       const timesMatch = /^station-times\/([^/]+)\/?$/.exec(path);
@@ -896,6 +976,10 @@ export default {
         const codes = parseCodes(timesMatch[1]);
         if (!codes) return json({ error: 'invalid_codes' }, { status: 400 });
         return json(await c.getStationTimes(codes), { cacheControl: CC_STATIONS });
+      }
+
+      if (path === 'elevator' || path === 'elevator/') {
+        return json(await c.getElevator(null), { cacheControl: CC_INCIDENTS });
       }
 
       const elevMatch = /^elevator\/([^/]+)\/?$/.exec(path);
@@ -921,7 +1005,7 @@ export default {
 // Exported for unit tests (worker/test); not part of the Worker's public API.
 export {
   parseCodes, subPath, stationCode,
-  parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains,
+  parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains, toVehicles, carsByTrip,
   fuzzyMatch, buildFuzzyIndex, adaptStations,
 };
-export type { Station, Train, GtfsTrip };
+export type { Station, Train, GtfsTrip, GtfsVehicle, Vehicle };

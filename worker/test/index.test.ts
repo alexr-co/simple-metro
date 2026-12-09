@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseCodes, subPath, stationCode,
-  parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains,
+  parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains, toVehicles, carsByTrip,
   fuzzyMatch, buildFuzzyIndex, adaptStations,
-  type GtfsTrip, type Station,
+  type GtfsTrip, type GtfsVehicle, type Station,
 } from '../index';
 
 /* ── mini protobuf encoder ───────────────────────────────────────────────────
@@ -35,9 +35,21 @@ const tripDescriptor = (tripId: string, routeId: string, directionId: number) =>
   [...str(1, tripId), ...str(5, routeId), ...vint(6, directionId)];
 const tripUpdateEntity = (trip: number[], stops: number[][]) =>
   lenDelim(2, lenDelim(3, [...lenDelim(1, trip), ...stops.flatMap((s) => lenDelim(2, s))]));
-const vehicleEntity = (tripId: string, licensePlate?: string) =>
+const float32 = (field: number, x: number) => {
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setFloat32(0, x, true);
+  return [...key(field, 5), ...b];
+};
+const vehicleEntity = (tripId: string, licensePlate?: string, o: {
+  route?: string; dir?: number; stopId?: string; status?: number; lat?: number; lon?: number;
+} = {}) =>
   lenDelim(2, lenDelim(4, [
-    ...lenDelim(1, str(1, tripId)),
+    ...lenDelim(1, [...str(1, tripId), ...(o.route ? str(5, o.route) : []), ...(o.dir != null ? vint(6, o.dir) : [])]),
+    ...(o.lat != null && o.lon != null ? lenDelim(2, [...float32(1, o.lat), ...float32(2, o.lon), ...float32(3, 90)]) : []),
+    ...vint(3, 7),                                  // current_stop_sequence (ignored)
+    ...(o.status != null ? vint(4, o.status) : []),
+    ...fixed64(6),                                  // unknown fixed64 field (skipped)
+    ...(o.stopId ? str(7, o.stopId) : []),
     ...lenDelim(8, licensePlate ? str(3, licensePlate) : []),
   ]));
 const feed = (...entities: number[][]) => new Uint8Array(entities.flat());
@@ -92,18 +104,62 @@ describe('parseTripUpdateFeed', () => {
 });
 
 describe('parseVehiclePositionFeed', () => {
-  it('maps trip_id → car count from the license_plate prefix', () => {
+  it('reads car counts from the license_plate prefix', () => {
     const bytes = feed(
       vehicleEntity('T1', '8_7610-7611'),
       vehicleEntity('T2', '6_3000'),
-      vehicleEntity('T3', 'no-prefix'),   // unparseable → omitted
-      vehicleEntity('T4'),                // no plate → omitted
+      vehicleEntity('T3', 'no-prefix'),   // unparseable → no count
+      vehicleEntity('T4'),                // no plate → no count
     );
-    const cars = parseVehiclePositionFeed(bytes);
+    const cars = carsByTrip(parseVehiclePositionFeed(bytes));
     expect(cars.get('T1')).toBe(8);
     expect(cars.get('T2')).toBe(6);
     expect(cars.has('T3')).toBe(false);
     expect(cars.has('T4')).toBe(false);
+  });
+
+  it('reads line, direction, stop, status and position', () => {
+    const [v] = parseVehiclePositionFeed(feed(vehicleEntity('T1', '6_1', {
+      route: 'RED', dir: 1, stopId: 'PF_A01_1', status: 1, lat: 38.8983, lon: -77.0281,
+    })));
+    expect(v).toMatchObject({ tripId: 'T1', routeId: 'RED', directionId: 1, stop: 'A01', status: 1, cars: 6 });
+    expect(v.lat).toBeCloseTo(38.8983, 4);
+    expect(v.lon).toBeCloseTo(-77.0281, 4);
+  });
+
+  it('defaults to in transit when current_status is absent', () => {
+    const [v] = parseVehiclePositionFeed(feed(vehicleEntity('T1', undefined, { stopId: 'PF_A01_C' })));
+    expect(v.status).toBe(2);
+  });
+});
+
+describe('toVehicles', () => {
+  const trips: GtfsTrip[] = [{ tripId: 'T1', routeId: 'RED', directionId: 0,
+    stops: [{ code: 'A02', time: NOW }, { code: 'B11', time: NOW + 900 }] }];
+  const base: GtfsVehicle = { tripId: 'T1', routeId: 'RED', directionId: 0, stop: 'A02', status: 2,
+    lat: 38.9, lon: -77.03, cars: 8 };
+
+  it('builds a map train with its destination from TripUpdates', () => {
+    expect(toVehicles([base], trips)).toEqual([{
+      id: 'T1', line: 'RD', dir: 0, stop: 'A02', at: false, lat: 38.9, lon: -77.03, cars: 8, dest: 'B11',
+    }]);
+  });
+
+  it('marks stopped trains and drops a missing GPS fix', () => {
+    const [v] = toVehicles([{ ...base, status: 1, lat: 0, lon: 0 }], trips);
+    expect(v).toMatchObject({ at: true, lat: null, lon: null });
+  });
+
+  it('skips trains out of service or without a stop', () => {
+    expect(toVehicles([
+      { ...base, routeId: 'NR' },
+      { ...base, stop: undefined },
+      { ...base, tripId: undefined },
+    ], trips)).toEqual([]);
+  });
+
+  it('leaves dest null when the trip has no TripUpdate', () => {
+    expect(toVehicles([{ ...base, tripId: 'T9' }], trips)[0].dest).toBeNull();
   });
 });
 

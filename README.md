@@ -11,6 +11,16 @@ A fast, real-time arrivals board for the Washington DC Metro.
   street address with a maps link, live elevator/escalator outages, and service alerts.
 - Clean per-station URLs (e.g. `/stations/dca`, `/stations/dupont-circle`) with short
   aliases for airports and well-known stops.
+- On screens 1024px and wider, a **live train map** beside the arrivals: a real-proportion map of
+  the whole system with every train in service, centred on the selected station.
+  - Click a station to see its arrivals. Hovering an arrival highlights its train, and
+    clicking either one follows the train and fades the other lines.
+  - Trains stopped mid-route for 2+ minutes show as held.
+  - Stations named in service alerts, and stations with an elevator out, get a badge.
+  - Zoom from the whole system down to a few stations. The zoom level is remembered.
+  - The map button hides it: the map slides away and the arrivals move to the centre.
+  Narrower screens show only the arrivals.
+- Light and dark themes that follow the device, with a sun/moon button to pick one.
 
 ## How it works
 One **Cloudflare Worker** serves the whole site:
@@ -29,7 +39,7 @@ One **Cloudflare Worker** serves the whole site:
 
 | Data | Max age | Source |
 |---|---|---|
-| Predictions | 5 s | GTFS-RT TripUpdates + VehiclePositions |
+| Predictions and train positions | 5 s | GTFS-RT TripUpdates + VehiclePositions |
 | Incidents | 1 min | `Incidents` |
 | Elevator/escalator outages | 5 min | `ElevatorIncidents` |
 | Stations, first/last trains | 1 day | `jStations`, `jStationTimes` |
@@ -42,11 +52,11 @@ app's "updated Xs ago" label shows its real age.
 ### API
 | Route | Returns |
 |---|---|
-| `/api/wmata/board/:codes` | What the app polls: predictions and incidents, plus `ts` (when the predictions were fetched) and `nextInMs` (when they go stale) |
+| `/api/wmata/board/:codes` | What the app polls: predictions and incidents, plus `ts` (when the predictions were fetched) and `nextInMs` (when they go stale). Add `?vehicles=1` for every train's position too (the desktop map does) |
 | `/api/wmata/stations` | All stations, with address and coordinates |
 | `/api/wmata/incidents` | Current service incidents |
 | `/api/wmata/station-times/:codes` | First/last trains by weekday |
-| `/api/wmata/elevator/:codes` | Elevator/escalator outages |
+| `/api/wmata/elevator/:codes` | Elevator/escalator outages (`/api/wmata/elevator` for all stations) |
 | `/api/wmata/health` | Liveness check |
 
 `:codes` is one to eight platform codes, comma-separated (e.g. `A01,C01` for Metro
@@ -61,14 +71,65 @@ reports the nearest ~3 trains per platform:
 - **TripUpdates** (`rail-gtfsrt-tripupdates.pb`) — real predicted arrival times for every
   upcoming train at every remaining stop (the same source wmata.com uses). This is the
   arrivals board, extended to ~45 minutes out.
-- **VehiclePositions** (`rail-gtfsrt-vehiclepositions.pb`) — supplies each train's car
-  count (6 or 8), joined onto its predictions by `trip_id`.
+- **VehiclePositions** (`rail-gtfsrt-vehiclepositions.pb`) — every train's line,
+  direction, current or next stop, and GPS position, plus its car count (6 or 8), which
+  is joined onto its predictions by `trip_id`.
 
 Both feeds are decoded by a small, **dependency-free protobuf reader** in
 `worker/index.ts` that reads only the handful of fields we need — no `.proto` schema
 compiler and no `protobufjs` dependency. If the GTFS-RT feed is unavailable, the
 Worker falls back to WMATA's legacy `GetPrediction` JSON endpoint (nearest ~3 trains)
 so the board never goes blank.
+
+### The live map
+On screens at least 1024px wide the map sits beside the arrivals. The map button in the
+arrivals pane's top-right corner hides it: the map slides away and the arrivals pane slides to
+the centre, a little wider. The choice is remembered, and while the map is hidden the app
+doesn't download train positions or elevator outages.
+
+Beside it, the sun/moon button switches between light and dark, with a short cross-fade. The app follows the
+device's setting until someone uses that button; picking the device's own theme again goes
+back to following the device.
+
+The map is drawn at real proportions, over a map of the area that the app draws itself as
+SVG: water, parks, the DC boundary, freeways, major roads, and the names of cities and towns.
+Local streets appear as you zoom in. It's all US Census Bureau TIGER data (public domain),
+so there are no map tiles, no outside requests and no account, and it stays sharp at any zoom.
+
+The map comes from `scripts/system-map/build.py` (Python 3, no packages), which writes:
+
+- `src/lib/system-map.ts`: station positions and line paths (loaded with the app).
+- `src/lib/system-backdrop.ts`: the area map and place names. It's about 380 KB, so the app
+  loads it only when the desktop map opens.
+- `src/lib/streets/*.json`: local streets within 3 km of a station, in 3 km squares. The
+  map loads a square only when you zoom in on it.
+
+It reads four saved files in `scripts/system-map/`:
+
+- `latlon.json`: station coordinates, from WMATA's `jStations` list.
+- `tracks.json`: the track between each pair of neighbouring stations, from WMATA's static
+  rail GTFS (`shapes.txt`). `fetch_tracks.py` refreshes it; it needs a WMATA key in
+  `WMATA_KEY` or `.dev.vars`.
+- `geo.json` and `streets.json`: the DC boundary, water, National Park Service land, roads,
+  streets and Census place names, from TIGERweb. `fetch_geo.py` refreshes them.
+
+Each station is snapped onto its track, and points where WMATA's track data doubles back on
+itself are dropped. Lines, stations and trains are sized in screen pixels
+(`src/lib/map-geometry.ts`), so they stay readable from the whole-system view down to street
+level, and lines that share track are offset side by side by the app. The build only reads the saved files, so CI can
+rebuild the map without a network connection. To change the network, edit
+`scripts/system-map/model.py` and run `python3 scripts/system-map/build.py`.
+
+Downtown stations are too close together to name them all at once. So the app places the
+labels itself at each zoom level (`src/lib/map-labels.ts`). It names the selected station
+first, then the ends of the lines, then transfer stations, then whatever else fits without
+overlapping. Place names go in after that, biggest place first, wherever they clear the
+stations, their names and the lines.
+
+Each train is drawn on its line's track. A stopped train sits at its station. A moving
+one sits between its previous and next stations, at the point on the track closest to its
+GPS position (`src/lib/train-position.ts`). Predictions carry no train id, so arrival rows are
+paired with map trains by line, direction and destination, nearest train first.
 
 The **Info tab** uses the classic JSON endpoints: station address and coordinates come
 with the `jStations` list, first/last trains from `jStationTimes`, and outages from
@@ -89,22 +150,26 @@ The same setup works locally in VS Code with Docker via the devcontainer
 (`.devcontainer/devcontainer.json`).
 
 ### On your own machine
-Needs Node 24.
+Needs Node 24 or newer (e.g. `brew install node`).
 ```bash
+# optional: keep npm's cache and logs inside the project instead of ~/.npm
+printf 'cache=.npm-cache\nlogs-dir=.npm-cache/_logs\nupdate-notifier=false\n' > .npmrc
 npm install
 echo "WMATA_KEY=your-key" > .dev.vars   # optional: live data (gitignored)
 npm run dev                             # app + API on http://localhost:5173
 ```
 `npm run dev` runs the Worker inside the Vite dev server (via `@cloudflare/vite-plugin`)
 in the real Workers runtime, Durable Object included. Without a key, the app still
-loads with its built-in station list, but arrivals and the Info tab can't load.
+loads with its built-in station list, but arrivals and the Info tab can't load. Wrangler's
+logs go to the project's `.wrangler/` folder (set in `vite.config.ts`), so nothing is
+written outside the project.
 
 ### Commands
 | Command | Does |
 |---|---|
 | `npm run dev` | App + API with hot reload |
 | `npm run lint` | ESLint |
-| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation |
+| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement |
 | `npm run build` | Typechecks the app and the Worker, then builds both into `dist/` |
 | `npm run check` | All of the above, as CI runs them |
 | `npm run preview` | Builds and serves the production output locally. It doesn't load `.dev.vars`, so API data calls fail; use it to check the built site and its headers. |

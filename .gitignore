@@ -21,3 +21,10 @@ dist/
 
 # Early throwaway prototype, not part of the final product
 /prototype/
+
+# Python bytecode (scripts/system-map)
+__pycache__/
+
+# Local npm settings and the npm cache, kept inside the project (see README)
+.npmrc
+.npm-cache/

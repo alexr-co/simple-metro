@@ -1,0 +1,219 @@
+/* Where to draw each train on the system map, and how map trains relate to
+   the arrivals board. Pure functions over the generated map (system-map.ts). */
+
+import { ROUTES, MAP_ALIAS, MARKERS, PROJ, type MapRoute } from './system-map';
+import type { Incident, LineCode, Station, Train, Vehicle } from './metro-data';
+
+/** The map's station id for a platform code (transfer stations have two codes). */
+export const mapId = (code: string): string => MAP_ALIAS[code] ?? code;
+
+/** Station marker centres by map id. */
+export const STATION_XY: ReadonlyMap<string, { x: number; y: number }> =
+  new Map(MARKERS.map((m) => [m.id, { x: m.x, y: m.y }]));
+
+// A route walked in one direction: its track's centre line with cumulative
+// distances, and how far along it each station is.
+interface Directed {
+  line: LineCode;
+  dir: 0 | 1;
+  stations: string[];                 // map ids, in travel order
+  path: [number, number][];
+  cum: number[];
+  at: Map<string, number>;            // map id → distance along path
+}
+
+function direct(route: MapRoute, dir: 0 | 1): Directed {
+  const pts = dir === 0 ? route.path : [...route.path].reverse();
+  const path: [number, number][] = [];
+  const cum: number[] = [];
+  const at = new Map<string, number>();
+  const stations: string[] = [];
+  pts.forEach(([x, y, code], i) => {
+    cum.push(i === 0 ? 0 : cum[i - 1] + Math.hypot(x - path[i - 1][0], y - path[i - 1][1]));
+    path.push([x, y]);
+    if (code) {
+      const id = mapId(code);
+      if (!at.has(id)) { at.set(id, cum[i]); stations.push(id); }
+    }
+  });
+  return { line: route.line, dir, stations, path, cum, at };
+}
+
+const DIRECTED: Directed[] = ROUTES.flatMap((r) => [direct(r, 0), direct(r, 1)]);
+
+/** End stations of every route; trains wait there between trips, so a long stop isn't a hold. */
+const TERMINALS = new Set(DIRECTED.flatMap((d) => [d.stations[0], d.stations[d.stations.length - 1]]));
+export const isTerminal = (id: string): boolean => TERMINALS.has(id);
+
+function pointAt(d: Directed, s: number): { x: number; y: number; angle: number } {
+  const { path, cum } = d;
+  let i = 1;
+  while (i < path.length - 1 && cum[i] < s) i++;
+  const seg = cum[i] - cum[i - 1] || 1;
+  const k = Math.min(1, Math.max(0, (s - cum[i - 1]) / seg));
+  const [x0, y0] = path[i - 1];
+  const [x1, y1] = path[i];
+  return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k, angle: Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI };
+}
+
+/** lat/lon → map units. */
+const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+export const project = (lat: number, lon: number): { x: number; y: number } => ({
+  x: PROJ.r * ((lon - PROJ.lon0) * Math.PI / 180) * PROJ.scale,
+  y: -PROJ.r * (mercY(lat) - mercY(PROJ.lat0)) * PROJ.scale,
+});
+
+// How far along the track a GPS fix is, between distances s0 and s1 (the
+// previous and next stations): the closest point of that stretch. null
+// without a fix.
+function gpsDistance(v: Vehicle, d: Directed, s0: number, s1: number): number | null {
+  if (v.lat == null || v.lon == null) return null;
+  const { x, y } = project(v.lat, v.lon);
+  let best: { dist: number; s: number } | null = null;
+  for (let i = 1; i < d.path.length; i++) {
+    if (d.cum[i] < s0 || d.cum[i - 1] > s1) continue;
+    const [x0, y0] = d.path[i - 1], [x1, y1] = d.path[i];
+    const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - x0) * dx + (y - y0) * dy) / len2));
+    const dist = Math.hypot(x0 + dx * t - x, y0 + dy * t - y);
+    if (!best || dist < best.dist) best = { dist, s: d.cum[i - 1] + (d.cum[i] - d.cum[i - 1]) * t };
+  }
+  return best ? best.s : null;
+}
+
+// Between stations, keep trains visibly off the station markers.
+const MIN_FRACTION = 0.15;
+const MAX_FRACTION = 0.85;
+
+export interface Placed {
+  v: Vehicle;
+  x: number; y: number;
+  angle: number;            // direction of travel, degrees (0 = east, 90 = south)
+  at: string | null;        // map id of the station it's stopped at
+  next: string;             // map id of the station it's at or heading to
+  s: number;                // distance along its directed route
+  route: Directed;
+}
+
+function pickRoute(v: Vehicle): Directed | null {
+  const stop = mapId(v.stop);
+  const cands = DIRECTED.filter((d) => d.line === v.line && d.dir === v.dir && d.at.has(stop));
+  if (v.dest) {
+    const byDest = cands.find((d) => d.stations[d.stations.length - 1] === mapId(v.dest!));
+    if (byDest) return byDest;
+  }
+  return cands[0] ?? null;
+}
+
+/** Where a train sits on the map, or null if its stop isn't on its line's route. */
+export function placeVehicle(v: Vehicle): Placed | null {
+  const route = pickRoute(v);
+  if (!route) return null;
+  const next = mapId(v.stop);
+  const sNext = route.at.get(next)!;
+  const idx = route.stations.indexOf(next);
+  if (v.at || idx <= 0) {
+    return { v, ...pointAt(route, sNext), at: next, next, s: sNext, route };
+  }
+  const prev = route.stations[idx - 1];
+  const sPrev = route.at.get(prev)!;
+  const gps = gpsDistance(v, route, sPrev, sNext);
+  const f = gps == null ? 0.5 : (gps - sPrev) / (sNext - sPrev || 1);
+  const s = sPrev + (sNext - sPrev) * Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, f));
+  return { v, ...pointAt(route, s), at: null, next, s, route };
+}
+
+/** Stations strictly between a placed train and `station` (map id) on its way
+    there, or null if the train isn't heading to that station. */
+export function stopsBefore(p: Placed, station: string): number | null {
+  const sT = p.route.at.get(station);
+  if (sT == null) return null;
+  if (p.at === station) return 0;
+  if (p.s >= sT) return null;
+  let n = 0;
+  for (const [id, s] of p.route.at) if (id !== p.at && s > p.s && s < sT) n++;
+  return n;
+}
+
+const minRank = (m: string): number => {
+  if (m === 'BRD') return -2;
+  if (m === 'ARR') return -1;
+  const n = parseInt(m, 10);
+  return Number.isNaN(n) ? 999 : n;
+};
+
+/** Pair arrival rows with the map trains they describe. Predictions carry no
+    train id, so rows for one line, direction and destination at one platform
+    are matched in order to that line's trains heading there, nearest first. */
+export function matchRows(rows: Train[], placed: Placed[]): Map<Train, Placed> {
+  const out = new Map<Train, Placed>();
+  const groups = new Map<string, Train[]>();
+  for (const r of rows) {
+    if (!r.line) continue;
+    const k = `${r.loc}|${r.group}|${r.line}|${r.destCode ? mapId(r.destCode) : ''}`;
+    const g = groups.get(k);
+    if (g) g.push(r); else groups.set(k, [r]);
+  }
+  const used = new Set<string>();
+  for (const g of groups.values()) {
+    const { line, loc, group, destCode } = g[0];
+    const station = mapId(loc);
+    const dir = group === '2' ? 1 : 0;
+    const dest = destCode ? mapId(destCode) : null;
+    const cands = placed
+      .map((p) => ({ p, n: p.v.line === line && p.v.dir === dir && !used.has(p.v.id) &&
+        (!dest || !p.v.dest || mapId(p.v.dest) === dest) ? stopsBefore(p, station) : null }))
+      .filter((c): c is { p: Placed; n: number } => c.n != null)
+      .sort((a, b) => (a.p.at === station ? -1 : 0) - (b.p.at === station ? -1 : 0) ||
+        (a.p.route.at.get(station)! - a.p.s) - (b.p.route.at.get(station)! - b.p.s));
+    const sorted = [...g].sort((a, b) => minRank(a.min) - minRank(b.min));
+    sorted.forEach((r, i) => {
+      const c = cands[i];
+      if (!c) return;
+      out.set(r, c.p);
+      used.add(c.p.v.id);
+    });
+  }
+  return out;
+}
+
+/** Short "where is it" text for an arrival row: "at Dupont Circle", "next stop", "3 stops away". */
+export function whereText(p: Placed, station: string, nameOf: (id: string) => string): string | null {
+  if (p.at === station) return null;
+  if (p.at) return `at ${nameOf(p.at)}`;
+  const n = stopsBefore(p, station);
+  if (n == null) return null;
+  return n === 0 ? 'next stop' : n === 1 ? '1 stop away' : `${n} stops away`;
+}
+
+// Extra names incidents use for some stations.
+const INCIDENT_ALIASES: Record<string, string[]> = {
+  C10: ['national airport', 'reagan'], N10: ['dulles'], B01: ['gallery place', 'chinatown'],
+  E01: ['mt vernon', 'mount vernon'], D03: ["l'enfant", 'lenfant'],
+};
+const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—\-/]/g, ' ').replace(/\s+/g, ' ');
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Map ids of stations named in service alerts, limited to each alert's lines. */
+export function incidentStations(incidents: Incident[], stations: Station[]): Set<string> {
+  const out = new Set<string>();
+  for (const inc of incidents) {
+    const text = norm(inc.text);
+    const hits: { id: string; from: number; to: number }[] = [];
+    for (const st of stations) {
+      if (!st.lines.some((l) => inc.lines.includes(l))) continue;
+      const id = mapId(st.codes[0]);
+      const first = st.name.split(/[–/]/)[0].trim();
+      const names = new Set([norm(st.name), ...(first.length >= 5 ? [norm(first)] : []), ...(INCIDENT_ALIASES[id] ?? [])]);
+      for (const n of names) {
+        const m = new RegExp(`\\b${escapeRe(n)}\\b`).exec(text);
+        if (m) hits.push({ id, from: m.index, to: m.index + n.length });
+      }
+    }
+    // "Pentagon" inside "Pentagon City" isn't a mention of Pentagon.
+    for (const h of hits) {
+      if (!hits.some((o) => o.id !== h.id && o.from <= h.from && o.to >= h.to && o.to - o.from > h.to - h.from)) out.add(h.id);
+    }
+  }
+  return out;
+}

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 // Separate from vite.config.ts so tests don't start the Cloudflare plugin.
 export default defineConfig({
   test: {
-    include: ['worker/test/**/*.test.ts'],
+    include: ['worker/test/**/*.test.ts', 'src/**/*.test.ts'],
   },
   resolve: {
     alias: {

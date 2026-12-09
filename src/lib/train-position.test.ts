@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import {
+  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal,
+} from './train-position';
+import { LATLON, PROJ, ROUTES } from './system-map';
+import { STATIONS, type Train, type Vehicle } from './metro-data';
+
+const veh = (o: Partial<Vehicle>): Vehicle => ({
+  id: 'T', line: 'RD', dir: 0, stop: 'A01', at: false, lat: null, lon: null, cars: 8, dest: null, ...o,
+});
+const redXY = (code: string) => {
+  const p = ROUTES.find((r) => r.line === 'RD')!.path.find((q) => q[2] === code)!;
+  return { x: p[0], y: p[1] };
+};
+const train = (o: Partial<Train>): Train => ({
+  line: 'RD', dest: 'Glenmont', destCode: 'B11', cars: '8', min: '3', group: '1', loc: 'A01', ...o,
+});
+
+describe('mapId', () => {
+  it('maps a transfer station\'s second code to its first', () => {
+    expect(mapId('C01')).toBe('A01');
+    expect(mapId('F03')).toBe('D03');
+    expect(mapId('A02')).toBe('A02');
+  });
+});
+
+describe('placeVehicle', () => {
+  it('puts a stopped train on its station', () => {
+    const p = placeVehicle(veh({ at: true }))!;
+    expect(p).toMatchObject({ at: 'A01', next: 'A01' });
+    expect(p.x).toBeCloseTo(redXY('A01').x, 6);
+    expect(p.y).toBeCloseTo(redXY('A01').y, 6);
+  });
+
+  it('places a moving train by GPS on the track between its previous and next stations', () => {
+    // A point on the drawn track between Farragut North and Metro Center, as a GPS fix.
+    const path = ROUTES.find((r) => r.line === 'RD')!.path;
+    const i = path.findIndex((q) => q[2] === 'A02');
+    const [x, y] = path[i + 2];
+    expect(path[i + 2][2]).toBeNull();
+    const lon = PROJ.lon0 + (x / (PROJ.r * PROJ.scale)) * 180 / Math.PI;
+    const m0 = Math.log(Math.tan(Math.PI / 4 + (PROJ.lat0 * Math.PI) / 360));
+    const lat = (2 * Math.atan(Math.exp(m0 - y / (PROJ.r * PROJ.scale))) - Math.PI / 2) * 180 / Math.PI;
+    const p = placeVehicle(veh({ lat, lon }))!;
+    expect(p.at).toBeNull();
+    expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(1);
+  });
+
+  it('uses the midpoint without GPS and keeps trains off station markers', () => {
+    const p = placeVehicle(veh({}))!;
+    const s0 = p.route.at.get('A02')!, s1 = p.route.at.get('A01')!;
+    expect(p.s).toBeCloseTo((s0 + s1) / 2, 3);
+    const past = placeVehicle(veh({ lat: LATLON.B01[0], lon: LATLON.B01[1] }))!;   // a fix beyond Metro Center
+    expect(past.s).toBeCloseTo(s0 + (s1 - s0) * 0.85, 3);
+  });
+
+  it('points trains in direction 1 the other way', () => {
+    const a = placeVehicle(veh({ stop: 'A01' }))!.angle;      // Farragut North → Metro Center
+    const b = placeVehicle(veh({ dir: 1, stop: 'A02' }))!.angle;   // Metro Center → Farragut North
+    expect(Math.abs(((a - b + 540) % 360) - 180)).toBeGreaterThan(179);
+  });
+
+  it('follows the Silver line to whichever end the trip goes to', () => {
+    expect(placeVehicle(veh({ line: 'SV', stop: 'D10', dest: 'D13' }))).not.toBeNull();
+    expect(placeVehicle(veh({ line: 'SV', stop: 'G02', dest: 'G05' }))).not.toBeNull();
+  });
+
+  it('handles a transfer station\'s second code', () => {
+    expect(placeVehicle(veh({ line: 'YL', stop: 'F03', at: true }))!.at).toBe('D03');
+  });
+
+  it('gives up on a stop that isn\'t on the line', () => {
+    expect(placeVehicle(veh({ stop: 'K01' }))).toBeNull();
+  });
+});
+
+describe('stopsBefore / whereText', () => {
+  const name = (id: string) => ({ A03: 'Dupont Circle', A02: 'Farragut North' }[id] ?? id);
+  const p = placeVehicle(veh({ stop: 'A02' }))!;   // between Dupont Circle and Farragut North
+
+  it('counts the stations in between', () => {
+    expect(stopsBefore(p, 'A02')).toBe(0);
+    expect(stopsBefore(p, 'A01')).toBe(1);
+    expect(stopsBefore(p, 'A03')).toBeNull();      // already passed
+    expect(stopsBefore(p, 'K01')).toBeNull();      // not on its route
+  });
+
+  it('describes where the train is', () => {
+    expect(whereText(p, 'A02', name)).toBe('next stop');
+    expect(whereText(p, 'B01', name)).toBe('2 stops away');
+    expect(whereText(placeVehicle(veh({ stop: 'A03', at: true }))!, 'A01', name)).toBe('at Dupont Circle');
+  });
+});
+
+describe('matchRows', () => {
+  it('pairs rows with trains heading there, soonest row to nearest train', () => {
+    const near = placeVehicle(veh({ id: 'near', stop: 'A01', dest: 'B11' }))!;
+    const far = placeVehicle(veh({ id: 'far', stop: 'A03', dest: 'B11' }))!;
+    const other = placeVehicle(veh({ id: 'other', dir: 1, stop: 'A02', dest: 'A15' }))!;
+    const r2 = train({ min: '2' }), r6 = train({ min: '6' }), r9 = train({ min: '9' });
+    const m = matchRows([r6, r2, r9], [far, other, near]);
+    expect(m.get(r2)?.v.id).toBe('near');
+    expect(m.get(r6)?.v.id).toBe('far');
+    expect(m.has(r9)).toBe(false);
+  });
+
+  it('doesn\'t pair a train going somewhere else', () => {
+    const shortTurn = placeVehicle(veh({ id: 's', stop: 'A01', dest: 'B35' }))!;
+    expect(matchRows([train({})], [shortTurn]).size).toBe(0);
+  });
+});
+
+describe('incidentStations', () => {
+  it('finds stations named in an alert on their own lines', () => {
+    const ids = incidentStations([{ lines: ['RD'], type: 'Delay',
+      text: 'Red Line: Trains single tracking between Dupont Circle & Farragut North due to a track problem.' }], STATIONS);
+    expect([...ids].sort()).toEqual(['A02', 'A03']);
+  });
+
+  it('reads "Pentagon City" as one station, not Pentagon too', () => {
+    const ids = incidentStations([{ lines: ['BL', 'YL'], type: 'Alert',
+      text: 'Elevator outage at Pentagon City.' }], STATIONS);
+    expect([...ids]).toEqual(['C08']);
+  });
+
+  it('ignores stations not on the alert\'s lines', () => {
+    expect(incidentStations([{ lines: ['GR'], type: 'Alert', text: 'Delays near Metro Center.' }], STATIONS).size).toBe(0);
+  });
+});
+
+describe('isTerminal', () => {
+  it('knows the ends of the lines', () => {
+    expect(isTerminal('A15')).toBe(true);
+    expect(isTerminal('E01')).toBe(false);
+    expect(isTerminal('A01')).toBe(false);
+  });
+});
