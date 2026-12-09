@@ -356,7 +356,7 @@ export default function SystemMap({
                        onMouseEnter={() => onHover(v.id)} onMouseLeave={() => onHover(null)}
                        onFocus={() => onHover(v.id)} onBlur={() => onHover(null)}>
                       {(isSel || isHov) && <circle r={r * 2.6} className="ring" strokeWidth={(isSel ? 2.2 : 1.2) * f} />}
-                      <path className="arrow" transform={`rotate(${angle}) scale(${f})`} d="M9 -4L16 0L9 4Z" />
+                      <path className="arrow" transform={`rotate(${angle}) scale(${f})`} d="M8.5 -5L18 0L8.5 5Z" />
                       <circle r={r} className={held ? 'dot held' : 'dot'} style={{
                         fill: held ? 'var(--stage)' : ln.color,
                         stroke: held ? ln.color : undefined,

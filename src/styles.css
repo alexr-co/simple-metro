@@ -50,7 +50,7 @@ body {
   --place-ink: rgba(22,20,13,0.38);
   --alert: #d97706;
   --outage: #b45309;
-  --arrow: #3a3832;
+  --arrow: #16140d;
   --train-edge: #ffffff;
 
   flex: 1; display: flex; min-width: 0;
@@ -82,7 +82,7 @@ body {
   --water-ink: #5d8296;
   --road: rgba(243,239,227,0.07);
   --place-ink: rgba(243,239,227,0.36);
-  --arrow: #d9d5ca;
+  --arrow: #f6f3ea;
   --train-edge: #100f0b;
 }
 
@@ -645,7 +645,9 @@ body {
 .mx-mtrain.dim { opacity: 0.3; }
 .mx-mtrain .dot { stroke: var(--train-edge); }
 .mx-mtrain .dot.held { animation: mxblink 1.6s ease-in-out infinite; }
-.mx-mtrain .arrow { fill: var(--arrow); }
+/* The arrow sits on the track, so it gets an outline in the opposite colour
+   to stand out from every line colour. */
+.mx-mtrain .arrow { fill: var(--arrow); stroke: var(--train-edge); stroke-width: 1.6px; stroke-linejoin: round; paint-order: stroke; }
 .mx-mtrain .ring { fill: none; stroke: var(--ink); }
 .mx-mtrain:focus-visible .ring, .mx-mtrain:focus-visible .dot { stroke: var(--ink); }
 .mx-tag rect { fill: var(--card); stroke: var(--rule); }
