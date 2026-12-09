@@ -1,10 +1,11 @@
-/* Desktop map: the whole system as a schematic, with every train in service
-   drawn where it is. Centred on the selected station; drag to look around.
+/* Desktop map: the whole system at its real proportions, with every train
+   in service drawn where it is. Centred on the selected station; drag to look around.
    Station markers pick a station; trains can be followed. */
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { LINES, type ElevatorOutage, type LineCode } from './lib/metro-data';
-import { VIEW, ROUTES, MARKERS, LABELS, BACKDROP } from './lib/system-map';
+import { VIEW, ROUTES, MARKERS, BACKDROP } from './lib/system-map';
+import { LABEL_PX, PLACE_PX, markerExtent, placeLabels } from './lib/map-labels';
 import { STATION_XY, mapId, type Placed } from './lib/train-position';
 import { useNowSecond } from './lib/now';
 
@@ -15,12 +16,11 @@ export interface MapTrain {
 }
 type Status = 'loading' | 'live' | 'reconnecting' | 'error';
 
-// Zoom levels as how many map units fit across the map. The first shows the
-// whole system, with room for the end-of-line labels; the default matches the
-// original desktop design.
-const ZOOM_WIDTHS = [VIEW.w * 1.18, 1500, 1000, 700, 480];
-const DEFAULT_ZOOM = 3;
-const LS_ZOOM = 'simply-wmata.mapzoom';
+// Zoom levels as how many map units (150 to the km) fit across the map. The
+// first shows the whole system; the default fits downtown.
+const ZOOM_WIDTHS = [VIEW.w * 1.02, 4500, 2400, 1300, 750, 420];
+const DEFAULT_ZOOM = 4;
+const LS_ZOOM = 'simply-wmata.mapzoom2';   // new key: the old levels were for the schematic
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
@@ -28,26 +28,21 @@ const GLOW: Record<LineCode, string> = {
 };
 const TRAIN_R = 6.5;          // map units, at the default zoom and closer
 const MIN_TRAIN_PX = 4.5;     // …but never smaller than this on screen
-const LABELS_MIN_SCALE = 0.75; // below this, only end-of-line labels are drawn…
-const FAR_LABEL_PX = 8;        // …at this on-screen size
-const LABEL_SIZE = 10.5;       // map units, as laid out by the generator
-const CHAR_W = 0.66;           // JetBrains Mono advance, as a fraction of font size
+const LINE_W = 5;              // map units…
+const MIN_LINE_PX = 2.2;       // …but never thinner than this on screen
+const DOT_R = 5.5;             // a plain station's radius, map units…
+const MIN_DOT_PX = 2.6;        // …but never smaller than this on screen
+const WATER_PX = 10;           // river names, on screen…
+const WATER_MIN_SCALE = 0.5;   // …once zoomed in enough that they fit on the river
 const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
 const RESIZE_SETTLE_MS = 200;  // a resize counts as over after this long without changes
 
-// Half the size of each station marker, to place alert badges beside it.
-const EXTENT = new Map(MARKERS.map((m) => [m.id, m.kind === 'pill' ? m.len / 2 : m.r]));
-// Badge corners for each station (alert first, then elevator), away from its label.
-const BADGE_CORNERS = new Map(LABELS.map((lb) => {
-  const m = STATION_XY.get(lb.id)!;
-  const w = Math.max(...lb.lines.map((l) => l.length)) * LABEL_SIZE * CHAR_W;
-  const lx = lb.anchor === 'start' ? lb.x + w / 2 : lb.anchor === 'end' ? lb.x - w / 2 : lb.x;
-  const ly = lb.y - 4 + (lb.lines.length - 1) * 6.5;
-  const corners: [number, number][] = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
-  corners.sort((a, b) => Math.hypot(m.x + b[0] * 12 - lx, m.y + b[1] * 12 - ly)
-    - Math.hypot(m.x + a[0] * 12 - lx, m.y + a[1] * 12 - ly));
-  return [lb.id, corners] as const;
-}));
+// Badge corners around a station (alert first, then elevator), away from its label.
+const CORNERS: [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
+function badgeCorners(side: [number, number] | undefined): [number, number][] {
+  if (!side) return CORNERS;
+  return [...CORNERS].sort((a, b) => (a[0] * side[0] + a[1] * side[1]) - (b[0] * side[0] + b[1] * side[1]));
+}
 
 function savedZoom(): number {
   const z = Number(localStorage.getItem(LS_ZOOM));
@@ -115,7 +110,7 @@ export default function SystemMap({
   const W = ZOOM_WIDTHS[zoom];
   const k = size.w > 0 ? size.w / W : 1;
   const H = size.h / k;
-  const target = center ?? STATION_XY.get(station) ?? { x: 500, y: 330 };
+  const target = center ?? STATION_XY.get(station) ?? { x: 0, y: 0 };
   const clampAxis = (c: number, span: number, lo: number, len: number) =>
     span >= len ? lo + len / 2 : Math.min(Math.max(c, lo + span / 2), lo + len - span / 2);
   const cx = clampAxis(target.x, W, VIEW.x, VIEW.w);
@@ -156,13 +151,20 @@ export default function SystemMap({
   const stale = status === 'reconnecting' || status === 'error';
   const r = Math.max(TRAIN_R, MIN_TRAIN_PX / k);
   const f = r / TRAIN_R;
-  const showLabels = k >= LABELS_MIN_SCALE;
+  const g = Math.max(1, MIN_DOT_PX / (DOT_R * k));   // markers grow when zoomed far out
+  const lineW = Math.max(LINE_W, MIN_LINE_PX / k);
+  // Labels are re-placed only when the scale changes noticeably (not every
+  // frame of a window resize).
+  const kq = Math.exp(Math.round(Math.log(k) * 12) / 12);
+  const { labels, places } = useMemo(() => placeLabels(kq, Math.max(1, MIN_DOT_PX / (DOT_R * kq)), station), [kq, station]);
+  const labelSide = new Map(labels.map((lb) => [lb.id, lb.side]));
   const outageIds = new Set(outages.map((o) => mapId(o.station)));
   const outageText = (id: string) => outages.filter((o) => mapId(o.station) === id)
     .map((o) => o.location).join('; ');
   const sorted = [...trains].sort((a, b) =>
     LINE_ORDER.indexOf(a.p.v.line) - LINE_ORDER.indexOf(b.p.v.line) || a.p.v.dir - b.p.v.dir || a.p.s - b.p.s);
   const selXY = STATION_XY.get(station);
+  const markerById = new Map(MARKERS.map((m) => [m.id, m]));
 
   let chip: ReactNode = null;
   if (!hasData) chip = status === 'error' ? 'Train positions unavailable' : 'Loading train positions…';
@@ -198,47 +200,41 @@ export default function SystemMap({
                 <path className="water" d={BACKDROP.water} />
                 <path className="road" d={BACKDROP.roads} />
               </g>
-              {showLabels && (
-                <g className="mx-places" aria-hidden="true">
-                  {BACKDROP.places.map((pl, i) => <text key={i} x={pl.x} y={pl.y}>{pl.text}</text>)}
-                  {BACKDROP.waterNames.map((w, i) => (
-                    <text key={i} className="water" transform={`translate(${w.x} ${w.y}) rotate(${w.angle})`}>{w.text}</text>
-                  ))}
-                </g>
-              )}
+              <g className="mx-places" aria-hidden="true">
+                {places.map((i) => {
+                  const pl = BACKDROP.places[i];
+                  return <text key={i} x={pl.x} y={pl.y} fontSize={PLACE_PX / k} letterSpacing={3 / k}>{pl.text}</text>;
+                })}
+                {k >= WATER_MIN_SCALE && BACKDROP.waterNames.map((w, i) => (
+                  <text key={i} className="water" transform={`translate(${w.x} ${w.y}) rotate(${w.angle})`}
+                        fontSize={WATER_PX / k} letterSpacing={1.5 / k}>{w.text}</text>
+                ))}
+              </g>
               <g className={'mx-lines' + (focusLine ? ' focus' : '')} aria-hidden="true">
                 {DRAW_ORDER.flatMap((l) => ROUTES.filter((rt) => rt.line === l).map((rt, i) => (
                   <polyline key={l + i} points={rt.path.map(([x, y]) => `${x},${y}`).join(' ')}
-                            stroke={LINES[l].color} className={focusLine === l ? 'on' : ''} />
+                            stroke={LINES[l].color} strokeWidth={lineW} className={focusLine === l ? 'on' : ''} />
                 )))}
               </g>
-              <g className="mx-stations" aria-hidden="true">
+              <g className="mx-stations" aria-hidden="true" style={{ strokeWidth: 2 * g }}>
                 {MARKERS.map((m) => m.kind === 'pill'
-                  ? <rect key={m.id} x={-m.len / 2} y={-6} width={m.len} height={12} rx={6}
+                  ? <rect key={m.id} x={-m.len * g / 2} y={-6 * g} width={m.len * g} height={12 * g} rx={6 * g}
                           transform={`translate(${m.x} ${m.y}) rotate(${m.ang})`} />
-                  : <circle key={m.id} cx={m.x} cy={m.y} r={m.r} className={m.kind} />)}
+                  : <circle key={m.id} cx={m.x} cy={m.y} r={m.r * g} className={m.kind} />)}
               </g>
-              <g className="mx-labels" aria-hidden="true">
-                {LABELS.filter((lb) => showLabels || lb.terminal).map((lb) => {
-                  // Zoomed out, labels grow to stay readable, and so does
-                  // their gap from the station.
-                  const fs = showLabels ? LABEL_SIZE : FAR_LABEL_PX / k;
-                  const g = fs / LABEL_SIZE;
-                  const m = STATION_XY.get(lb.id)!;
-                  const x = m.x + (lb.x - m.x) * g, y = m.y + (lb.y - m.y) * g;
-                  return (
-                    <text key={lb.id} x={x} y={y} textAnchor={lb.anchor} fontSize={fs}>
-                      {lb.lines.map((ln, i) => <tspan key={i} x={x} dy={i === 0 ? 0 : fs * 1.24}>{ln}</tspan>)}
-                    </text>
-                  );
-                })}
+              <g className="mx-labels" aria-hidden="true" fontSize={LABEL_PX / k} letterSpacing={0.6 / k}
+                 strokeWidth={3 / k}>
+                {labels.map((lb) => (
+                  <text key={lb.id} x={lb.x} y={lb.y} textAnchor={lb.anchor}>{lb.text}</text>
+                ))}
               </g>
               {/* Service alerts and elevator outages beside their stations. */}
               <g aria-hidden="true">
                 {[...alertStations].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
-                  const e = (EXTENT.get(id) ?? 6) + 6 * f;
-                  const [dx, dy] = BADGE_CORNERS.get(id)![0];
+                  const m = markerById.get(id); if (!m) return null;
+                  const e = markerExtent(m, g) + 6 * f;
+                  const [dx, dy] = badgeCorners(labelSide.get(id))[0];
                   return (
                     <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
                       <title>{`Service alert: ${nameOf(id)}`}</title>
@@ -249,8 +245,9 @@ export default function SystemMap({
                 })}
                 {[...outageIds].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
-                  const e = (EXTENT.get(id) ?? 6) + 6 * f;
-                  const [dx, dy] = BADGE_CORNERS.get(id)![alertStations.has(id) ? 1 : 0];
+                  const m = markerById.get(id); if (!m) return null;
+                  const e = markerExtent(m, g) + 6 * f;
+                  const [dx, dy] = badgeCorners(labelSide.get(id))[alertStations.has(id) ? 1 : 0];
                   return (
                     <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">
                       <title>{`Elevator out at ${nameOf(id)}: ${outageText(id)}`}</title>
@@ -262,14 +259,14 @@ export default function SystemMap({
               </g>
               {selXY && (
                 <g aria-hidden="true" transform={`translate(${selXY.x} ${selXY.y})`} className="mx-selst">
-                  <circle r={20} className="pulse" />
-                  <circle r={20} />
+                  <circle r={Math.max(20, 9 / k)} className="pulse" />
+                  <circle r={Math.max(20, 9 / k)} />
                 </g>
               )}
               {/* Station hit targets. Mouse only: the station picker is the keyboard route. */}
               <g>
                 {MARKERS.map((m) => (
-                  <circle key={m.id} cx={m.x} cy={m.y} r={Math.max(14, 12 / k)} className="mx-sthit"
+                  <circle key={m.id} cx={m.x} cy={m.y} r={Math.max(14, 9 / k)} className="mx-sthit"
                           onClick={click(() => onPickStation(m.id))}>
                     <title>{nameOf(m.id)}</title>
                   </circle>

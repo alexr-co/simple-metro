@@ -599,25 +599,25 @@ body {
 .mx-stage.dragging .mx-view, .mx-stage.resizing .mx-view { transition: none; }
 
 .mx-backdrop path { stroke-linejoin: round; stroke-linecap: round; }
-.mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .mx-backdrop .park { fill: var(--park); }
 .mx-backdrop .water { fill: var(--water); }
-.mx-backdrop .road { fill: none; stroke: var(--road); stroke-width: 3; }
+.mx-backdrop .road { fill: none; stroke: var(--road); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
 .mx-places text {
-  fill: var(--ink); opacity: 0.28; font-family: var(--mono); font-size: 13px; font-weight: 700;
-  letter-spacing: 3px; text-anchor: middle;
+  fill: var(--ink); opacity: 0.28; font-family: var(--mono); font-weight: 700; text-anchor: middle;
 }
 .mx-places text.water {
-  fill: var(--water-ink); opacity: 1; font-size: 9px; font-weight: 600; font-style: italic;
-  letter-spacing: 1.5px; dominant-baseline: middle;
+  fill: var(--water-ink); opacity: 1; font-weight: 600; font-style: italic; dominant-baseline: middle;
 }
-.mx-lines polyline { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
+.mx-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
 .mx-stage.dark .mx-lines polyline { opacity: 0.92; }
 .mx-lines.focus polyline { opacity: 0.2; }
 .mx-lines.focus polyline.on { opacity: 1; }
-.mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); stroke-width: 2; }
-.mx-stations circle.ring { stroke-width: 2.5; }
-.mx-labels text { fill: var(--ink); opacity: 0.8; font-family: var(--mono); font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; }
+.mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); }
+.mx-labels text {
+  fill: var(--ink); font-family: var(--mono); font-weight: 600; text-transform: uppercase;
+  paint-order: stroke; stroke: var(--stage); stroke-linejoin: round;
+}
 .mx-alertmark .tri { fill: var(--alert); stroke: var(--stage); stroke-width: 1.2; stroke-linejoin: round; }
 .mx-alertmark .bang { stroke: #16140d; stroke-width: 1.6; stroke-linecap: round; }
 .mx-outmark rect { fill: var(--outage); }

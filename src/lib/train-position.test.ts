@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal,
 } from './train-position';
-import { LATLON, ROUTES } from './system-map';
+import { LATLON, PROJ, ROUTES } from './system-map';
 import { STATIONS, type Train, type Vehicle } from './metro-data';
 
 const veh = (o: Partial<Vehicle>): Vehicle => ({
@@ -12,10 +12,6 @@ const redXY = (code: string) => {
   const p = ROUTES.find((r) => r.line === 'RD')!.path.find((q) => q[2] === code)!;
   return { x: p[0], y: p[1] };
 };
-const mid = (a: string, b: string, f: number) => ({
-  lat: LATLON[a][0] + (LATLON[b][0] - LATLON[a][0]) * f,
-  lon: LATLON[a][1] + (LATLON[b][1] - LATLON[a][1]) * f,
-});
 const train = (o: Partial<Train>): Train => ({
   line: 'RD', dest: 'Glenmont', destCode: 'B11', cars: '8', min: '3', group: '1', loc: 'A01', ...o,
 });
@@ -31,27 +27,34 @@ describe('mapId', () => {
 describe('placeVehicle', () => {
   it('puts a stopped train on its station', () => {
     const p = placeVehicle(veh({ at: true }))!;
-    expect(p).toMatchObject({ ...redXY('A01'), at: 'A01', next: 'A01' });
+    expect(p).toMatchObject({ at: 'A01', next: 'A01' });
+    expect(p.x).toBeCloseTo(redXY('A01').x, 6);
+    expect(p.y).toBeCloseTo(redXY('A01').y, 6);
   });
 
-  it('places a moving train by GPS between its previous and next stations', () => {
-    const p = placeVehicle(veh({ ...mid('A02', 'A01', 0.5) }))!;
-    const a = redXY('A02'), b = redXY('A01');
+  it('places a moving train by GPS on the track between its previous and next stations', () => {
+    // A point on the drawn track between Farragut North and Metro Center, as a GPS fix.
+    const path = ROUTES.find((r) => r.line === 'RD')!.path;
+    const i = path.findIndex((q) => q[2] === 'A02');
+    const [x, y] = path[i + 2];
+    expect(path[i + 2][2]).toBeNull();
+    const p = placeVehicle(veh({ lat: PROJ.lat0 - y / PROJ.ky, lon: PROJ.lon0 + x / PROJ.kx }))!;
     expect(p.at).toBeNull();
-    expect(p.x).toBeCloseTo((a.x + b.x) / 2, 0);
-    expect(p.y).toBeCloseTo((a.y + b.y) / 2, 0);
-    expect(p.angle).toBeCloseTo(45, 0);             // Farragut North → Metro Center runs down-right
+    expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(1);
   });
 
   it('uses the midpoint without GPS and keeps trains off station markers', () => {
-    const a = redXY('A02'), b = redXY('A01');
-    expect(placeVehicle(veh({}))!.x).toBeCloseTo((a.x + b.x) / 2, 0);
-    const past = placeVehicle(veh({ ...mid('A02', 'A01', 1.4) }))!;
-    expect(past.x).toBeCloseTo(a.x + (b.x - a.x) * 0.85, 0);
+    const p = placeVehicle(veh({}))!;
+    const s0 = p.route.at.get('A02')!, s1 = p.route.at.get('A01')!;
+    expect(p.s).toBeCloseTo((s0 + s1) / 2, 3);
+    const past = placeVehicle(veh({ lat: LATLON.B01[0], lon: LATLON.B01[1] }))!;   // a fix beyond Metro Center
+    expect(past.s).toBeCloseTo(s0 + (s1 - s0) * 0.85, 3);
   });
 
   it('points trains in direction 1 the other way', () => {
-    expect(placeVehicle(veh({ dir: 1, stop: 'A02' }))!.angle).toBeCloseTo(-135, 0);
+    const a = placeVehicle(veh({ stop: 'A01' }))!.angle;      // Farragut North → Metro Center
+    const b = placeVehicle(veh({ dir: 1, stop: 'A02' }))!.angle;   // Metro Center → Farragut North
+    expect(Math.abs(((a - b + 540) % 360) - 180)).toBeGreaterThan(179);
   });
 
   it('follows the Silver line to whichever end the trip goes to', () => {

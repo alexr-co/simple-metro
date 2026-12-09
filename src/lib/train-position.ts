@@ -1,7 +1,7 @@
 /* Where to draw each train on the system map, and how map trains relate to
    the arrivals board. Pure functions over the generated map (system-map.ts). */
 
-import { ROUTES, MAP_ALIAS, LATLON, MARKERS, type MapRoute } from './system-map';
+import { ROUTES, MAP_ALIAS, MARKERS, PROJ, type MapRoute } from './system-map';
 import type { Incident, LineCode, Station, Train, Vehicle } from './metro-data';
 
 /** The map's station id for a platform code (transfer stations have two codes). */
@@ -56,16 +56,26 @@ function pointAt(d: Directed, s: number): { x: number; y: number; angle: number 
   return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k, angle: Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI };
 }
 
-// How far a GPS fix has got from station a to station b, 0–1, by projecting
-// it onto the straight line between them. null without a fix.
-function gpsFraction(v: Vehicle, a: string, b: string): number | null {
-  const pa = LATLON[a], pb = LATLON[b];
-  if (v.lat == null || v.lon == null || !pa || !pb) return null;
-  const k = Math.cos(pa[0] * Math.PI / 180);   // longitude degrees shrink with latitude
-  const bx = (pb[1] - pa[1]) * k, by = pb[0] - pa[0];
-  const vx = (v.lon - pa[1]) * k, vy = v.lat - pa[0];
-  const len2 = bx * bx + by * by;
-  return len2 === 0 ? null : (vx * bx + vy * by) / len2;
+/** lat/lon → map units. */
+export const project = (lat: number, lon: number): { x: number; y: number } =>
+  ({ x: (lon - PROJ.lon0) * PROJ.kx, y: -(lat - PROJ.lat0) * PROJ.ky });
+
+// How far along the track a GPS fix is, between distances s0 and s1 (the
+// previous and next stations): the closest point of that stretch. null
+// without a fix.
+function gpsDistance(v: Vehicle, d: Directed, s0: number, s1: number): number | null {
+  if (v.lat == null || v.lon == null) return null;
+  const { x, y } = project(v.lat, v.lon);
+  let best: { dist: number; s: number } | null = null;
+  for (let i = 1; i < d.path.length; i++) {
+    if (d.cum[i] < s0 || d.cum[i - 1] > s1) continue;
+    const [x0, y0] = d.path[i - 1], [x1, y1] = d.path[i];
+    const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((x - x0) * dx + (y - y0) * dy) / len2));
+    const dist = Math.hypot(x0 + dx * t - x, y0 + dy * t - y);
+    if (!best || dist < best.dist) best = { dist, s: d.cum[i - 1] + (d.cum[i] - d.cum[i - 1]) * t };
+  }
+  return best ? best.s : null;
 }
 
 // Between stations, keep trains visibly off the station markers.
@@ -104,8 +114,9 @@ export function placeVehicle(v: Vehicle): Placed | null {
   }
   const prev = route.stations[idx - 1];
   const sPrev = route.at.get(prev)!;
-  const f = Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, gpsFraction(v, prev, next) ?? 0.5));
-  const s = sPrev + (sNext - sPrev) * f;
+  const gps = gpsDistance(v, route, sPrev, sNext);
+  const f = gps == null ? 0.5 : (gps - sPrev) / (sNext - sPrev || 1);
+  const s = sPrev + (sNext - sPrev) * Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, f));
   return { v, ...pointAt(route, s), at: null, next, s, route };
 }
 
