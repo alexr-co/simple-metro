@@ -91,11 +91,11 @@ body {
   padding:
     max(18px, env(safe-area-inset-top))
     max(24px, env(safe-area-inset-right))
-    10px
+    14px
     max(24px, env(safe-area-inset-left));
 }
 @media (min-width: 640px) {
-  .mx-station { padding: 22px 26px 10px; }
+  .mx-station { padding: 22px 26px 14px; }
 }
 .mx-stationhead { text-wrap: pretty; line-height: 1.04; }
 /* The line badges sit at the end of the name's last line, so a long name
@@ -591,10 +591,9 @@ body {
   .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
             position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
   .mx-panebtns { top: 18px; right: 20px; }
-  /* Room on the right for the two buttons, and (in .mx-headblock) for a
-     two-line name, so switching stations doesn't move the tabs. */
+  /* Room on the right for the two buttons. The header grows when a name
+     wraps or alerts show, and everything below moves down to make room. */
   .mx-stationhead { padding-right: 88px; }
-  .mx-headblock { min-height: calc(2 * 26px * 1.04 + 12px + var(--live-h)); --live-h: 26px; }
   .mx-root {
     flex: none; width: var(--pane); margin-left: 0;
     border-right: 1px solid var(--rule);
@@ -732,4 +731,9 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mx-view, .mx-mtrain, .mx-lines polyline { transition: none; }
   .mx-selst .pulse, .mx-mtrain .dot.held { animation: none; }
+}
+
+/* Light/dark switch: the old theme fades out as the new one fades in. */
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: 0.4s; animation-timing-function: ease-in-out;
 }

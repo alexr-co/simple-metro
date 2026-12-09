@@ -554,6 +554,18 @@ function InfoSheet({ open, status, onClose }: {
   );
 }
 
+// Cross-fades the whole page from one theme to the other, where the browser
+// supports view transitions (and the user hasn't asked for less motion);
+// elsewhere the theme just switches.
+function fadeTheme(change: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (!doc.startViewTransition || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    change();
+    return;
+  }
+  doc.startViewTransition(() => flushSync(change));
+}
+
 // ── pane buttons' icons ──
 const ICON = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
   strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
@@ -582,13 +594,15 @@ export default function App() {
   const dark = themePick ? themePick === 'dark' : systemDark;
   const toggleTheme = () => {
     const next = !dark;
-    if (next === systemDark) { setThemePick(null); localStorage.removeItem(LS.theme); }
-    else { const v = next ? 'dark' : 'light'; setThemePick(v); localStorage.setItem(LS.theme, v); }
+    fadeTheme(() => {
+      if (next === systemDark) { setThemePick(null); localStorage.removeItem(LS.theme); }
+      else { const v = next ? 'dark' : 'light'; setThemePick(v); localStorage.setItem(LS.theme, v); }
+    });
   };
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const fn = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    const fn = (e: MediaQueryListEvent) => fadeTheme(() => setSystemDark(e.matches));
     mq.addEventListener('change', fn);
     return () => mq.removeEventListener('change', fn);
   }, []);
@@ -985,10 +999,6 @@ export default function App() {
             </button>
           )}
         </div>
-        {/* Name and live status together: on desktop this block keeps room for
-            a two-line name, below the status, so the tabs don't move when you
-            switch stations but the status stays right under the name. */}
-        <div className="mx-headblock">
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
           <div className="mx-tiles">
@@ -1010,7 +1020,6 @@ export default function App() {
               <path d="M13.7 2.3v3h-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-        </div>
         </div>
 
         {/* Service alerts sit directly under the live status and above the tabs,

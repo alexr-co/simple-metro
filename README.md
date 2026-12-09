@@ -85,7 +85,7 @@ arrivals pane's top-right corner hides it: the map slides away and the arrivals 
 the centre, a little wider. The choice is remembered, and while the map is hidden the app
 doesn't download train positions or elevator outages.
 
-Beside it, the sun/moon button switches between light and dark. The app follows the
+Beside it, the sun/moon button switches between light and dark, with a short cross-fade. The app follows the
 device's setting until someone uses that button; picking the device's own theme again goes
 back to following the device.
 
