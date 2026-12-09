@@ -394,7 +394,7 @@ export default function SystemMap({
           <span><svg width="15" height="15" viewBox="-9 -9 18 18" aria-hidden="true" className="mx-alertmark"><AlertMark /></svg>Service alert</span>
           <span><svg width="15" height="15" viewBox="-8 -8 16 16" aria-hidden="true" className="mx-outmark"><OutageMark /></svg>Elevator out</span>
         </div>
-        <span>Click a station for its arrivals · click a train to follow it · drag to move</span>
+        <span className="hint">Click a station for its arrivals · click a train to follow it · drag to move</span>
       </div>
     </section>
   );

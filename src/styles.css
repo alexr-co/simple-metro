@@ -1,5 +1,7 @@
 /* Simple Metro — board styles.
-   Below 1024px the arrivals fill the window. From 1024px they're a column on
+   The arrivals fill the window on phones. On screens at least 860px wide and
+   460px tall (laptops, tablets in landscape, an open foldable in landscape)
+   they're a column on
    the left with the live map beside them. */
 
 :root { --sign: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -377,7 +379,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
    the top results stay above the keyboard, with the list scrolling beneath the
    pinned search bar. Phones in landscape get it too (there's no room for a
    popover). Desktop keeps the compact popover. */
-@media (max-width: 639px), (orientation: landscape) and (max-height: 540px) and (max-width: 1023px) {
+@media (max-width: 639px), (orientation: landscape) and (max-height: 459px) {
   .mx-selectmenu {
     position: fixed; inset: 0;
     max-height: none; border: none; border-radius: 0;
@@ -592,7 +594,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-panebtn[aria-pressed='false'] { color: var(--muted); }
 .mx-panebtn[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
-@media (min-width: 1024px) {
+@media (min-width: 860px) and (min-height: 460px) {
   /* --pane: the arrivals pane beside the map; --pane-wide: on its own, centred. */
   .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
             position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
@@ -616,10 +618,10 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   }
   .mx-mapslot.out { transform: translateX(100%); visibility: hidden; transition: transform var(--slide), visibility 0s 0.5s; }
 }
-@media (min-width: 1024px) and (max-width: 1279px) {
+@media (min-width: 860px) and (min-height: 460px) and (max-width: 1279px) {
   .mx-app { --pane: 380px; --pane-wide: 560px; }
 }
-@media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
+@media (min-width: 860px) and (min-height: 460px) and (prefers-reduced-motion: reduce) {
   .mx-root, .mx-mapslot, .mx-mapslot.out { transition: none; }
 }
 
@@ -724,10 +726,14 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-mapclosed .s { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
 .mx-maplegend {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap;
+  /* Always one line: the keys, then the hint if it fits beside them. A hint
+     that doesn't fit wraps onto a second row, which the fixed height and a
+     tall row gap push out of view. */
+  display: flex; align-items: center; justify-content: space-between; gap: 40px 18px; flex-wrap: wrap;
+  height: 18px; overflow: hidden; flex-shrink: 0; white-space: nowrap;
   font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
 }
-.mx-maplegend .keys { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+.mx-maplegend .keys { display: flex; gap: 14px; align-items: center; height: 18px; }
 .mx-maplegend .keys span { display: inline-flex; align-items: center; gap: 6px; }
 .mx-maplegend svg { display: block; overflow: visible; }
 .mx-maplegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
@@ -760,7 +766,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 /* ── phones in landscape ── There's too little height for the header, tabs
    and picker stacked over the arrivals, so they sit side by side: the station,
    its status and the picker on the left, the tabs and arrivals on the right. */
-@media (orientation: landscape) and (max-height: 540px) and (max-width: 1023px) {
+@media (orientation: landscape) and (max-height: 459px) {
   .mx-root {
     display: grid;
     grid-template-columns: minmax(250px, 38%) minmax(0, 1fr);
@@ -780,4 +786,12 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
     grid-area: picker; border-right: 1px solid var(--rule);
     padding: 10px 18px 12px max(18px, env(safe-area-inset-left));
   }
+}
+
+/* Small map (an open foldable, a small tablet, a short window): tighter
+   padding, and the header drops the train count so it fits on one line. */
+@media (min-width: 860px) and (min-height: 460px) and (max-width: 1099px),
+       (min-width: 860px) and (min-height: 460px) and (max-height: 640px) {
+  .mx-map { padding: 16px 18px; gap: 10px; }
+  .mx-maptitle span { display: none; }
 }
