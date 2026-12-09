@@ -568,56 +568,57 @@ body {
 .mx-info-empty { font-size: 13px; color: var(--muted); }
 
 /* ── desktop: arrivals on the left, live map on the right ── */
+/* The map toggle: a small switch in the arrivals pane's top-right corner. */
+.mx-maptoggle {
+  position: absolute; top: 22px; right: 22px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px;
+  background: none; border: none; cursor: pointer; color: var(--muted);
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+}
+.mx-maptoggle:hover { color: var(--ink); }
+.mx-maptoggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
+.mx-maptoggle .track {
+  position: relative; width: 30px; height: 18px; border-radius: 9px;
+  background: var(--rule); transition: background 0.2s ease;
+}
+.mx-maptoggle .knob {
+  position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform 0.2s ease;
+}
+.mx-maptoggle[aria-checked='true'] { color: var(--ink); }
+.mx-maptoggle[aria-checked='true'] .track { background: var(--ink); }
+.mx-maptoggle[aria-checked='true'] .knob { transform: translateX(12px); background: var(--paper); }
+
 @media (min-width: 1024px) {
-  .mx-app { height: 100dvh; background: var(--paper); }
-  /* Room for a two-line name, so switching stations doesn't move everything below. */
-  .mx-stationhead { min-height: calc(2 * 26px * 1.04); }
-  .mx-root { flex: none; width: 460px; border-right: 1px solid var(--rule); }
+  /* --pane: the arrivals pane beside the map; --pane-wide: on its own, centred. */
+  .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
+            position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
+  .mx-station { position: relative; }
+  /* Room for a two-line name, so switching stations doesn't move everything
+     below; and room on the right for the map toggle. */
+  .mx-stationhead { min-height: calc(2 * 26px * 1.04); padding-right: 84px; }
+  .mx-root {
+    flex: none; width: var(--pane); margin-left: 0;
+    border-right: 1px solid var(--rule); border-left: 1px solid transparent;
+    transition: margin-left var(--slide), width var(--slide), border-color var(--slide);
+  }
+  /* Map hidden: the pane slides to the centre and widens. */
+  .mx-app.nomap .mx-root { width: var(--pane-wide); margin-left: calc((100% - var(--pane-wide)) / 2); border-left-color: var(--rule); }
+  /* The map keeps its size and slides off to the right; once out of view it
+     stops being drawn. */
+  .mx-mapslot {
+    position: absolute; top: 0; right: 0; bottom: 0; width: calc(100% - var(--pane));
+    display: flex; transition: transform var(--slide), visibility 0s;
+  }
+  .mx-mapslot.out { transform: translateX(100%); visibility: hidden; transition: transform var(--slide), visibility 0s 0.5s; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
-  .mx-root { width: 380px; }
+  .mx-app { --pane: 380px; --pane-wide: 560px; }
+}
+@media (min-width: 1024px) and (prefers-reduced-motion: reduce) {
+  .mx-root, .mx-mapslot, .mx-mapslot.out { transition: none; }
 }
 
-/* ── desktop with the map hidden: the arrivals fill the window, one column
-   per platform, like a station departure board ── */
-.mx-showmap {
-  margin-left: auto; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 8px;
-  background: none; color: var(--ink); cursor: pointer;
-  font: inherit; letter-spacing: 0.08em; text-transform: uppercase;
-}
-.mx-showmap:hover { border-color: var(--ink); }
-.mx-showmap:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.mx-plat-head {
-  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 14px 4px 10px;
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
-}
-.mx-plat-lines { display: inline-flex; gap: 4px; flex-shrink: 0; }
-.mx-plat-to { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (min-width: 1024px) {
-  .mx-app.nomap .mx-root { flex: 1; width: auto; border-right: none; }
-  .mx-app.nomap .mx-station { padding: 28px 40px 14px; }
-  .mx-app.nomap .mx-stationName { font-size: 34px; }
-  .mx-app.nomap .mx-stationhead { min-height: 0; }
-  .mx-app.nomap .mx-tabs { width: 100%; max-width: 480px; margin-left: 40px; border-bottom: none; }
-  .mx-app.nomap .mx-picker { padding-left: 40px; padding-right: 40px; }
-  .mx-app.nomap .mx-picker > * { max-width: 480px; }
-  .mx-app.nomap .mx-board {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 0 36px; align-content: start; padding: 6px 40px 32px;
-    /* Columns are at most 480px wide: a station with two platforms doesn't
-       stretch them across the whole window. --cols is the platform count. */
-    max-width: calc(var(--cols, 4) * 480px + (var(--cols, 4) - 1) * 36px + 80px);
-  }
-  /* Loading, errors, "no arrivals" and the Info tab span the full width. */
-  .mx-app.nomap .mx-board > :not(.mx-plat-block) { grid-column: 1 / -1; }
-  .mx-app.nomap .mx-board > .mx-info { max-width: 760px; }
-  .mx-app.nomap .mx-board > .mx-plat-block,
-  .mx-app.nomap .mx-board > .mx-plat-block:first-child { border-top: 1.5px solid var(--rule-strong); }
-  .mx-app.nomap .mx-row { height: 62px; padding: 0 4px; }
-  .mx-app.nomap .mx-dest { font-size: 18px; }
-  .mx-app.nomap .mx-cars { font-size: 11px; }
-  .mx-app.nomap .mx-minnum, .mx-app.nomap .mx-minword { font-size: 36px; }
-}
 .mx-row.linked { cursor: pointer; }
 .mx-row.linked:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .mx-row.hl { background: var(--tint); }

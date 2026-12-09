@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
   LINES, STATIONS as FALLBACK_STATIONS,
@@ -247,20 +247,10 @@ function ArrivalRow({ t, lead, link }: { t: Train; lead: boolean; link?: RowLink
   );
 }
 
-function Platform({ trains, link, heading }: { trains: Train[]; link?: RowLink; heading?: boolean }) {
+function Platform({ trains, link }: { trains: Train[]; link?: RowLink }) {
   const sorted = [...trains].sort((a, b) => minRank(a.min) - minRank(b.min)).slice(0, 6);
-  // Full-screen board: each platform is a column, headed by its lines and
-  // where its trains are going.
-  const lines = [...new Set(trains.map((t) => t.line).filter((l): l is LineCode => l !== null))];
-  const dests = [...new Set(sorted.map((t) => t.dest).filter((d) => d && d !== 'No Passenger'))].slice(0, 2);
   return (
     <div className="mx-plat-block">
-      {heading && (
-        <div className="mx-plat-head">
-          <span className="mx-plat-lines">{lines.map((l) => <LineTile key={l} code={l} size={18} />)}</span>
-          {dests.length > 0 && <span className="mx-plat-to">to {dests.join(' · ')}</span>}
-        </div>
-      )}
       {sorted.length === 0
         ? <div className="mx-empty">No trains scheduled</div>
         : sorted.map((t, i) => <ArrivalRow key={i} t={t} lead={i === 0} link={link} />)}
@@ -957,6 +947,13 @@ export default function App() {
     <div className={'mx-app' + (wide && !showMap ? ' nomap' : '')} data-theme={dark ? 'dark' : 'light'}>
     <div className="mx-root">
       <section className="mx-station">
+        {wide && (
+          <button type="button" role="switch" aria-checked={showMap} className="mx-maptoggle"
+                  onClick={() => toggleMap(!showMap)} title={showMap ? 'Hide the map' : 'Show the map'}>
+            <span className="label">Map</span>
+            <span className="track" aria-hidden="true"><span className="knob" /></span>
+          </button>
+        )}
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
           <div className="mx-tiles">
@@ -978,9 +975,6 @@ export default function App() {
               <path d="M13.7 2.3v3h-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          {wide && !showMap && (
-            <button type="button" className="mx-showmap" onClick={() => toggleMap(true)}>Show map</button>
-          )}
         </div>
 
         {/* Service alerts sit directly under the live status and above the tabs,
@@ -1031,7 +1025,6 @@ export default function App() {
 
       <div className="mx-boardwrap">
         <main className={'mx-board' + (holdOld ? ' switching' : '')} ref={boardRef} onScroll={recomputeCue}
-              style={{ '--cols': Math.max(1, groupKeys.length) } as CSSProperties}
               aria-busy={holdOld}>
           {tab === 'arrivals' ? (
             <>
@@ -1071,7 +1064,7 @@ export default function App() {
                 </div>
               )}
               {(status === 'live' || status === 'reconnecting') &&
-                groupKeys.map((g) => <Platform key={g} trains={groups[g]} link={rowLink} heading={wide && !showMap} />)}
+                groupKeys.map((g) => <Platform key={g} trains={groups[g]} link={rowLink} />)}
             </>
           ) : station ? (
             <InfoTab station={station} times={times} elevator={elevator}
@@ -1095,15 +1088,18 @@ export default function App() {
 
       <InfoSheet open={sheet} status={status} onClose={() => setSheet(false)} />
     </div>
-    {mapOn && (
+    {/* The map stays mounted while hidden: it slides off to the right (and
+        can't be focused) while the arrivals pane slides to the centre. */}
+    {wide && (
+      <div className={'mx-mapslot' + (showMap ? '' : ' out')} inert={!showMap}>
       <SystemMap
         trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
         alertStations={alertStations} outages={outages} status={status}
         hasData={vehicles !== null} updatedAt={updatedAt}
         hovered={hoveredTrain} selected={selected}
         onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}
-        onHide={() => toggleMap(false)}
       />
+      </div>
     )}
     </div>
   );
