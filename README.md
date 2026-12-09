@@ -80,10 +80,15 @@ Worker falls back to WMATA's legacy `GetPrediction` JSON endpoint (nearest ~3 tr
 so the board never goes blank.
 
 ### The live map
-The map is drawn at real proportions, over a street map: [Stadia Maps](https://stadiamaps.com/)'
-muted OpenStreetMap tiles, in light or dark to match the theme. The tiles are free on
-`localhost`. A live site's domain has to be added to a (free) Stadia account; no key goes in
-the code. The CSP in `public/_headers` allows `tiles.stadiamaps.com`.
+The map is drawn at real proportions, over OpenStreetMap's standard street map, faded
+(or inverted, in dark mode) to match the theme with an SVG colour filter. No account or key
+is needed. The browser asks our own Worker for tiles (`/api/tiles/{z}/{x}/{y}.png`), and the
+Worker keeps each tile in Cloudflare's edge cache for 30 days, so OpenStreetMap's servers see
+roughly one request per tile per data centre a month, not one per visitor. Browsers keep
+tiles for a week. Only tiles around the Metro area are served, so it isn't an open proxy.
+This follows OpenStreetMap's [tile usage policy](https://operations.osmfoundation.org/policies/tiles/),
+which asks for caching, an identifying User-Agent, and the "© OpenStreetMap contributors"
+credit shown on the map.
 
 `src/lib/system-map.ts` holds the station positions, the line paths, and a plain map of the
 area that shows while tiles load. It uses Web Mercator, the tiles' projection, so the two

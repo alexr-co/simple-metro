@@ -29,11 +29,15 @@ const ZOOMS = ZOOM_WIDTHS.length + 1;
 const DEFAULT_ZOOM = 4;
 const FIT_PAD_PX = 28;          // space around the whole system at level 0
 const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
-// Basemap: Stadia Maps' muted OpenStreetMap style, light or dark to match the
-// theme. Free for localhost; a live site's domain must be added to a Stadia
-// account (no key in the code).
-const TILE_URL = (z: number, x: number, y: number, dark: boolean, retina: boolean) =>
-  `https://tiles.stadiamaps.com/tiles/${dark ? 'alidade_smooth_dark' : 'alidade_smooth'}/${z}/${x}/${y}${retina ? '@2x' : ''}.png`;
+// Basemap: OpenStreetMap's standard tiles, through our Worker's edge cache
+// (worker/index.ts), muted to match the theme by the filters below.
+const TILE_URL = (z: number, x: number, y: number) => `/api/tiles/${z}/${x}/${y}.png`;
+// Colour matrices for the tiles. Light: mostly desaturated and faded toward
+// the app's warm paper. Dark: brightness inverted (same weights on every
+// channel, so no colour cast), so land goes near the stage colour and labels
+// turn light.
+const MUTE_LIGHT = '0.278 0.310 0.031 0 0.365  0.092 0.496 0.031 0 0.361  0.092 0.310 0.217 0 0.346  0 0 0 1 0';
+const MUTE_DARK = '-0.064 -0.215 -0.022 0 0.38  -0.064 -0.215 -0.022 0 0.37  -0.064 -0.215 -0.022 0 0.33  0 0 0 1 0';
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
@@ -185,7 +189,6 @@ export default function SystemMap({
 
   // Basemap tiles for the visible area (and a margin), plus a coarser layer
   // underneath that fills in while the sharp tiles load.
-  const retina = typeof window !== 'undefined' && window.devicePixelRatio > 1;
   const tz = tileZoom(k);
   const mx = W * 0.15, my = H * 0.15;
   const tiles = size.w > 0
@@ -227,9 +230,12 @@ export default function SystemMap({
                 <path className="water" d={BACKDROP.water} />
                 <path className="road" d={BACKDROP.roads} />
               </g>
-              <g className="mx-tiles" aria-hidden="true">
+              <filter id="mx-mute" colorInterpolationFilters="sRGB">
+                <feColorMatrix type="matrix" values={dark ? MUTE_DARK : MUTE_LIGHT} />
+              </filter>
+              <g className="mx-tiles" aria-hidden="true" filter="url(#mx-mute)">
                 {tiles.map((t) => (
-                  <image key={`${t.z}/${t.x}/${t.y}`} href={TILE_URL(t.z, t.x, t.y, dark, retina)}
+                  <image key={`${t.z}/${t.x}/${t.y}`} href={TILE_URL(t.z, t.x, t.y)}
                          x={t.left} y={t.top} width={t.size * 1.002} height={t.size * 1.002} preserveAspectRatio="none" />
                 ))}
               </g>
@@ -350,9 +356,7 @@ export default function SystemMap({
           </svg>
         )}
         <div className="mx-attrib">
-          © <a href="https://stadiamaps.com/" target="_blank" rel="noreferrer">Stadia Maps</a>
-          {' '}© <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a>
-          {' '}© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors
         </div>
         {chip && <div className="mx-mapchip">{chip}</div>}
         {closed && (
