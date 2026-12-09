@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { placeLabels, LABEL_PX } from './map-labels';
+import { placeLabels, placePlaces, LABEL_PX, PLACE_PX } from './map-labels';
 import { MARKERS, NAMES, VIEW } from './system-map';
+import { PLACES } from './system-backdrop';
 
 // Screen px per map unit for a 1000px-wide map at a given visible width.
 const scale = (width: number) => 1000 / width;
@@ -43,5 +44,34 @@ describe('placeLabels', () => {
       const [x0, y0, x1, y1] = box(lb, k);
       expect(x0 >= b[0] && y0 >= b[1] && x1 <= b[2] && y1 <= b[3]).toBe(true);
     }
+  });
+});
+
+describe('placePlaces', () => {
+  const box = (x: number, y: number, w: number, fs: number) => [x - w / 2, y - fs, x + w / 2, y] as const;
+  it('names places without covering station names or each other', () => {
+    for (const width of [VIEW.w, 2400, 750]) {
+      const k = 1300 / width;
+      const labels = placeLabels(k, 'A01');
+      const places = placePlaces(k, labels, PLACES);
+      expect(places.length).toBeGreaterThan(0);
+      const fs = PLACE_PX / k, lfs = LABEL_PX / k;
+      const pb = places.map((p) => box(p.x, p.y, p.text.length * fs * 0.6, fs));
+      const lb = labels.map((l) => {
+        const w = l.text.length * lfs * 0.62;
+        const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
+        return [x0, l.y - lfs, x0 + w, l.y] as const;
+      });
+      const hit = (a: readonly number[], b: readonly number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+      pb.forEach((a, i) => {
+        for (const b of lb) expect(hit(a, b)).toBe(false);
+        pb.forEach((b, j) => { if (i !== j) expect(hit(a, b)).toBe(false); });
+      });
+    }
+  });
+
+  it('names only a few big places when zoomed right out', () => {
+    const k = 1300 / VIEW.w;
+    expect(placePlaces(k, placeLabels(k, 'A01'), PLACES).length).toBeLessThanOrEqual(10);
   });
 });

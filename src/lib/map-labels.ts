@@ -123,3 +123,54 @@ export function placeLabels(k: number, selected: string, bounds?: Box): PlacedLa
   }
   return out;
 }
+
+// ── place names ─────────────────────────────────────────────────────────────
+// Cities, towns and communities, set quieter than station names and placed
+// after them: biggest place first, each centred on its point if that spot
+// clears every station, station label, line and name already placed.
+
+export const PLACE_PX = 12;           // on-screen font size
+const PLACE_CHAR_W = 0.6;            // proportional font: average advance
+const PLACE_TRACK_PX = 1.5;          // letter spacing (names are set in capitals)
+const PLACE_PAD_PX = 14;             // keeps names well apart from everything
+
+export interface Place { text: string; x: number; y: number }
+export interface PlacedPlace { text: string; x: number; y: number }
+
+/** Box of a placed station label, for collision tests. */
+function stationLabelBox(l: PlacedLabel, k: number, pad: number): Box {
+  const fs = LABEL_PX / k, w = l.text.length * (fs * CHAR_W + TRACK_PX / k);
+  const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
+  const midY = l.y - fs * 0.36;
+  return [x0 - pad, midY - fs / 2 - pad, x0 + w + pad, midY + fs / 2 + pad];
+}
+
+/** Place names that fit at scale k around the given station labels. Only the
+    biggest places are tried when zoomed far out. */
+export function placePlaces(k: number, labels: PlacedLabel[], places: Place[], bounds?: Box): PlacedPlace[] {
+  const fs = PLACE_PX / k, pad = PLACE_PAD_PX / k;
+  const charW = fs * PLACE_CHAR_W + PLACE_TRACK_PX / k;
+  const limit = k < 0.15 ? 10 : k < 0.4 ? 30 : Infinity;   // how many to name
+  const taken: Box[] = [
+    ...MARKERS.map((m): Box => { const e = markerExtentPx(m, k) / k; return [m.x - e, m.y - e, m.x + e, m.y + e]; }),
+    ...labels.map((l) => stationLabelBox(l, k, PAD_PX / k)),
+  ];
+  const out: PlacedPlace[] = [];
+  for (const p of places) {
+    if (out.length >= limit) break;
+    const text = p.text.toUpperCase();
+    const w = text.length * charW;
+    // On its point if that's clear, else a little above or below it.
+    for (const dy of [0, -2.2 * fs, 2.2 * fs]) {
+      const y = p.y + dy;
+      const box: Box = [p.x - w / 2 - pad, y - fs / 2 - pad, p.x + w / 2 + pad, y + fs / 2 + pad];
+      if (bounds && (box[0] < bounds[0] || box[1] < bounds[1] || box[2] > bounds[2] || box[3] > bounds[3])) continue;
+      const tight: Box = [p.x - w / 2, y - fs / 2, p.x + w / 2, y + fs / 2];
+      if (taken.some((t) => overlaps(t, box)) || crossesLine(tight)) continue;
+      out.push({ text, x: p.x, y: y + fs * 0.36 });
+      taken.push(box);
+      break;
+    }
+  }
+  return out;
+}

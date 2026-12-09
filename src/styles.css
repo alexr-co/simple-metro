@@ -40,12 +40,14 @@ body {
   --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --tint: rgba(22,20,13,0.06);
   --stage: #fbfaf6;
-  --dc-land: #f2efe6;
+  --land: #f3f1ea;             /* the map's ground; DC is a shade darker */
+  --dc-land: #ebe7dc;
   --dc-edge: rgba(22,20,13,0.22);
   --park: #e2ecd9;
   --water: #d3e3ec;
   --water-ink: #6f93a8;
   --road: rgba(255,255,255,0.85);
+  --place-ink: rgba(22,20,13,0.38);
   --alert: #d97706;
   --outage: #b45309;
   --arrow: #3a3832;
@@ -72,12 +74,14 @@ body {
   --rule-strong: #f3efe3;
   --tint: rgba(243,239,227,0.08);
   --stage: #14130e;
+  --land: #14130e;
   --dc-land: #1b1a14;
   --dc-edge: rgba(243,239,227,0.18);
   --park: #18241a;
   --water: #1a272e;
   --water-ink: #5d8296;
   --road: rgba(243,239,227,0.07);
+  --place-ink: rgba(243,239,227,0.36);
   --arrow: #d9d5ca;
   --train-edge: #100f0b;
 }
@@ -590,7 +594,7 @@ body {
 .mx-stage {
   position: relative; flex: 1; min-height: 0; overflow: hidden;
   border: 1px solid var(--rule); border-radius: 14px;
-  background-color: var(--stage);
+  background-color: var(--land);
   touch-action: none; user-select: none; cursor: grab;
 }
 .mx-stage.dragging { cursor: grabbing; }
@@ -602,13 +606,21 @@ body {
 .mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
 .mx-backdrop .park { fill: var(--park); }
 .mx-backdrop .water { fill: var(--water); }
-.mx-backdrop .road { fill: none; stroke: var(--road); stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-.mx-tiles image { image-rendering: auto; }
-.mx-attrib {
-  position: absolute; right: 6px; bottom: 4px; z-index: 2; padding: 1px 5px; border-radius: 3px;
-  font-size: 10px; line-height: 1.4; color: var(--ink); opacity: 0.75; background: color-mix(in srgb, var(--stage) 80%, transparent);
+/* Roads get wider and smaller roads appear as you zoom in. */
+.mx-backdrop .road, .mx-backdrop .major, .mx-backdrop .street { fill: none; stroke: var(--road); vector-effect: non-scaling-stroke; }
+.mx-backdrop .road { stroke-width: 2.5px; }
+.mx-backdrop .major { stroke-width: 1.2px; }
+.mx-backdrop .street { stroke-width: 1px; }
+.mx-backdrop.mid .street { stroke-width: 0.6px; }
+.mx-backdrop.near .road { stroke-width: 5px; }
+.mx-backdrop.near .major { stroke-width: 3px; }
+.mx-backdrop.close .road { stroke-width: 9px; }
+.mx-backdrop.close .major { stroke-width: 6px; }
+.mx-backdrop.close .street { stroke-width: 3.5px; }
+.mx-places text {
+  font-family: var(--sign); font-weight: 600; fill: var(--place-ink);
+  paint-order: stroke; stroke: var(--land); stroke-linejoin: round;
 }
-.mx-attrib a { color: inherit; }
 .mx-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
 .mx-stage.dark .mx-lines polyline { opacity: 0.92; }
 .mx-lines.focus polyline { opacity: 0.2; }
@@ -616,7 +628,7 @@ body {
 .mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); }
 .mx-labels text {
   fill: var(--ink); font-family: var(--mono); font-weight: 600; text-transform: uppercase;
-  paint-order: stroke; stroke: var(--stage); stroke-linejoin: round;
+  paint-order: stroke; stroke: var(--land); stroke-linejoin: round;
 }
 .mx-alertmark .tri { fill: var(--alert); stroke: var(--stage); stroke-width: 1.2; stroke-linejoin: round; }
 .mx-alertmark .bang { stroke: #16140d; stroke-width: 1.6; stroke-linecap: round; }

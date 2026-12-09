@@ -3,7 +3,7 @@
    are sized in screen pixels, so they stay readable from the whole-system
    view down to street level. k is always screen pixels per map unit. */
 
-import { PROJ, type MapRoute, type Marker } from './system-map';
+import type { MapRoute, Marker } from './system-map';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -73,32 +73,6 @@ export function offsetPath(route: MapRoute, d: number): [number, number][] {
     }
     const sx = n1x + n2x, sy = n1y + n2y, sl = Math.hypot(sx, sy) || 1e-9;
     push(px + (sx / sl) * o1, py + (sy / sl) * o1);
-  }
-  return out;
-}
-
-// ── Basemap tiles (Web Mercator, 256px, z/x/y). ──
-const RAD = Math.PI / 180;
-const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2));
-/** The whole world's width in map units. */
-const WORLD = 2 * Math.PI * PROJ.r * PROJ.scale;
-const WORLD_X0 = -PROJ.r * (180 + PROJ.lon0) * RAD * PROJ.scale;           // map x of longitude −180
-const WORLD_Y0 = -PROJ.r * (Math.PI - mercY(PROJ.lat0)) * PROJ.scale;      // map y of the top edge
-
-export interface Tile { z: number; x: number; y: number; left: number; top: number; size: number }
-
-/** The tile zoom whose pixels best match the screen at scale k. */
-export const tileZoom = (k: number, maxZoom = 18) =>
-  clamp(Math.round(Math.log2((WORLD * k) / 256)), 0, maxZoom);
-
-/** Tiles at zoom z covering the box [x0, y0, x1, y1] (map units). */
-export function tilesFor(z: number, x0: number, y0: number, x1: number, y1: number): Tile[] {
-  const n = 2 ** z, size = WORLD / n;
-  const tx0 = clamp(Math.floor((x0 - WORLD_X0) / size), 0, n - 1), tx1 = clamp(Math.floor((x1 - WORLD_X0) / size), 0, n - 1);
-  const ty0 = clamp(Math.floor((y0 - WORLD_Y0) / size), 0, n - 1), ty1 = clamp(Math.floor((y1 - WORLD_Y0) / size), 0, n - 1);
-  const out: Tile[] = [];
-  for (let y = ty0; y <= ty1; y++) {
-    for (let x = tx0; x <= tx1; x++) out.push({ z, x, y, left: WORLD_X0 + x * size, top: WORLD_Y0 + y * size, size });
   }
   return out;
 }

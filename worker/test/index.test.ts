@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  parseCodes, subPath, stationCode, tileAllowed,
+  parseCodes, subPath, stationCode,
   parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains, toVehicles, carsByTrip,
   fuzzyMatch, buildFuzzyIndex, adaptStations,
   type GtfsTrip, type GtfsVehicle, type Station,
@@ -300,20 +300,5 @@ describe('adaptStations', () => {
       raw({ Code: 'X99', Name: 'Ghost', LineCode1: 'ZZ' }),   // no valid lines
     ]);
     expect(out.map((s) => s.name)).toEqual(['Mt Vernon Sq']);
-  });
-});
-
-describe('tileAllowed', () => {
-  // Downtown DC at zoom 15 is around tile 9371/12536.
-  it('serves tiles over the Metro area', () => {
-    expect(tileAllowed(15, 9371, 12536)).toBe(true);
-    expect(tileAllowed(11, 585, 783)).toBe(true);
-  });
-
-  it('refuses tiles elsewhere, odd zooms and out-of-range numbers', () => {
-    expect(tileAllowed(15, 0, 0)).toBe(false);          // far from DC
-    expect(tileAllowed(3, 2, 3)).toBe(false);           // too far out
-    expect(tileAllowed(20, 0, 0)).toBe(false);          // deeper than OSM goes
-    expect(tileAllowed(15, 40000, 12536)).toBe(false);  // past the edge of the world
   });
 });

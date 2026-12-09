@@ -937,68 +937,16 @@ function json(body: unknown, init: ResponseInit & { cacheControl?: string } = {}
 const CC_INCIDENTS = 'public, max-age=60, stale-while-revalidate=120';
 const CC_STATIONS  = 'public, max-age=3600, stale-while-revalidate=86400';
 
-// ── map tiles ───────────────────────────────────────────────────────────────
-// The live map's street map: OpenStreetMap's standard tiles, fetched once and
-// kept in Cloudflare's edge cache, so each tile is downloaded from OSM about
-// once a month per data centre rather than once per visitor (their usage
-// policy asks for caching). Browsers keep a copy for a week. Only tiles
-// around the Metro area are served, so this can't be used as an open proxy.
-const TILE_UPSTREAM = 'https://tile.openstreetmap.org';
-// OSM asks for a User-Agent that identifies the app and where to find it.
-const TILE_USER_AGENT = 'metro-map-tile-cache/1.0 (+https://metro.alexr-co.com)';
-const CC_TILE = 'public, max-age=604800, s-maxage=2592000, stale-while-revalidate=2592000';
-const TILE_AREA = { west: -78.0, east: -76.4, south: 38.5, north: 39.5 };
-const TILE_ZOOMS = { min: 6, max: 19 };
-
-/** Whether tile z/x/y is one we serve: a sane zoom, overlapping the Metro area. */
-function tileAllowed(z: number, x: number, y: number): boolean {
-  if (!Number.isInteger(z) || z < TILE_ZOOMS.min || z > TILE_ZOOMS.max) return false;
-  const n = 2 ** z;
-  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= n || y >= n) return false;
-  const lon = (i: number) => (i / n) * 360 - 180;
-  const lat = (j: number) => Math.atan(Math.sinh(Math.PI * (1 - (2 * j) / n))) * 180 / Math.PI;
-  return lon(x + 1) > TILE_AREA.west && lon(x) < TILE_AREA.east
-    && lat(y) > TILE_AREA.south && lat(y + 1) < TILE_AREA.north;
-}
-
-async function serveTile(req: Request, ctx: ExecutionContext, z: number, x: number, y: number): Promise<Response> {
-  if (!tileAllowed(z, x, y)) return new Response('Not found', { status: 404 });
-  const key = new Request(new URL(`/api/tiles/${z}/${x}/${y}.png`, req.url).toString());
-  const edge = caches.default;
-  const hit = await edge.match(key);
-  if (hit) return hit;
-  const up = await fetch(`${TILE_UPSTREAM}/${z}/${x}/${y}.png`, { headers: { 'User-Agent': TILE_USER_AGENT } });
-  if (!up.ok || !(up.headers.get('Content-Type') ?? '').startsWith('image/')) {
-    console.warn('tile fetch failed', { z, x, y, status: up.status });
-    return new Response('Tile unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } });
-  }
-  const res = new Response(up.body, {
-    headers: { 'Content-Type': 'image/png', 'Cache-Control': CC_TILE, 'X-Content-Type-Options': 'nosniff' },
-  });
-  ctx.waitUntil(edge.put(key, res.clone()));
-  return res;
-}
-
 // ── handler ─────────────────────────────────────────────────────────────────
 // Only /api/* reaches this (run_worker_first in wrangler.toml); everything
 // else is served from the static assets.
 export default {
-  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(req: Request, env: Env): Promise<Response> {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return json({ error: 'method_not_allowed' }, { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
 
     const url = new URL(req.url);
-    const tile = /^\/api\/tiles\/(\d{1,2})\/(\d{1,6})\/(\d{1,6})\.png$/.exec(url.pathname);
-    if (tile) {
-      try {
-        return await serveTile(req, ctx, Number(tile[1]), Number(tile[2]), Number(tile[3]));
-      } catch (err) {
-        console.error('tile failed', { path: url.pathname, err: String(err) });
-        return new Response('Tile unavailable', { status: 502, headers: { 'Cache-Control': 'no-store' } });
-      }
-    }
-
     const path = subPath(url.pathname);
     if (path === null) return json({ error: 'not_found' }, { status: 404 });
 
@@ -1056,7 +1004,7 @@ export default {
 
 // Exported for unit tests (worker/test); not part of the Worker's public API.
 export {
-  parseCodes, subPath, stationCode, tileAllowed,
+  parseCodes, subPath, stationCode,
   parseTripUpdateFeed, parseVehiclePositionFeed, tripsToTrains, toVehicles, carsByTrip,
   fuzzyMatch, buildFuzzyIndex, adaptStations,
 };

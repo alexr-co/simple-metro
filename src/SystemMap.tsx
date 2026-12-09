@@ -1,15 +1,15 @@
-/* Desktop map: the whole system at its real proportions over a street map,
+/* Desktop map: the whole system at its real proportions over a map of the area,
    with every train in service drawn where it is. Centred on the selected
    station; drag to look around. Station markers pick a station; trains can be
    followed. */
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { LINES, type ElevatorOutage, type LineCode } from './lib/metro-data';
-import { VIEW, ROUTES, MARKERS, BACKDROP } from './lib/system-map';
-import { LABEL_PX, placeLabels } from './lib/map-labels';
+import { VIEW, ROUTES, MARKERS } from './lib/system-map';
+import { LABEL_PX, PLACE_PX, placeLabels, placePlaces } from './lib/map-labels';
 import {
   dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
-  pitchPx, ringRadiusPx, tileZoom, tilesFor, trainRadiusPx,
+  pitchPx, ringRadiusPx, trainRadiusPx,
 } from './lib/map-geometry';
 import { STATION_XY, mapId, type Placed } from './lib/train-position';
 import { useNowSecond } from './lib/now';
@@ -23,25 +23,18 @@ type Status = 'loading' | 'live' | 'reconnecting' | 'error';
 
 // Zoom levels as how many map units (150 to the km) fit across the map,
 // after level 0, which fits the whole system in the window. The default fits
-// downtown; the closest shows streets and buildings.
-const ZOOM_WIDTHS = [4500, 2400, 1300, 750, 420, 220, 120];
+// downtown; the closest shows a few blocks.
+const ZOOM_WIDTHS = [4500, 2400, 1300, 750, 420, 220];
 const ZOOMS = ZOOM_WIDTHS.length + 1;
 const DEFAULT_ZOOM = 4;
 const FIT_PAD_PX = 28;          // space around the whole system at level 0
 const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
-// Basemap: OpenStreetMap's standard tiles, through our Worker's edge cache
-// (worker/index.ts), muted to match the theme by the filters below.
-const TILE_URL = (z: number, x: number, y: number) => `/api/tiles/${z}/${x}/${y}.png`;
-// Tiles one level coarser than the screen needs, drawn at twice the size:
-// OpenStreetMap's standard style is busy, and the coarser level leaves out
-// parking icons, small paths and most shop labels.
-const TILE_COARSER = 1;
-// Colour matrices for the tiles. Light: mostly desaturated and faded toward
-// the app's warm paper. Dark: brightness inverted (same weights on every
-// channel, so no colour cast), so land goes near the stage colour and labels
-// turn light.
-const MUTE_LIGHT = '0.139 0.155 0.016 0 0.655  0.046 0.248 0.016 0 0.645  0.046 0.155 0.109 0 0.62  0 0 0 1 0';
-const MUTE_DARK = '-0.038 -0.129 -0.013 0 0.267  -0.038 -0.129 -0.013 0 0.257  -0.038 -0.129 -0.013 0 0.217  0 0 0 1 0';
+// The map of the area (roads, parks, place names) is big, so it loads with
+// the map rather than with the app; local streets load a 3 km square at a
+// time, only when zoomed in that far (src/lib/streets, from build.py).
+type Backdrop = typeof import('./lib/system-backdrop');
+const STREET_FILES = import.meta.glob<string>('./lib/streets/*.json', { import: 'd' });
+const STREETS_MAX_W = 1300;     // local streets show from this zoom in (map units across)
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
 const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
 const GLOW: Record<LineCode, string> = {
@@ -191,14 +184,35 @@ export default function SystemMap({
   const markerById = new Map(MARKERS.map((m) => [m.id, m]));
   const selMarker = markerById.get(station);
 
-  // Basemap tiles for the visible area (and a margin), plus a coarser layer
-  // underneath that fills in while the sharp tiles load.
-  const tz = Math.max(0, tileZoom(k) - TILE_COARSER);
-  const mx = W * 0.15, my = H * 0.15;
-  const tiles = size.w > 0
-    ? [...tilesFor(Math.max(0, tz - 2), cx - W / 2 - mx, cy - H / 2 - my, cx + W / 2 + mx, cy + H / 2 + my),
-       ...tilesFor(tz, cx - W / 2 - mx, cy - H / 2 - my, cx + W / 2 + mx, cy + H / 2 + my)]
-    : [];
+  // The area map, and the squares of local streets in (and just around) view.
+  const [bd, setBd] = useState<Backdrop | null>(null);
+  useEffect(() => { let live = true; void import('./lib/system-backdrop').then((m) => { if (live) setBd(m); }); return () => { live = false; }; }, []);
+  const places = useMemo(() => (bd ? placePlaces(kq, labels, bd.PLACES, fitBox ?? undefined) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fitBox is captured via fitKey
+    [bd, kq, labels, fitKey]);
+  const [streets, setStreets] = useState<Record<string, string>>({});
+  const cellKeys: string[] = [];
+  if (bd && size.w > 0 && W <= STREETS_MAX_W) {
+    const c = bd.STREET_CELL, m = 0.25;
+    for (let i = Math.floor((cx - W * (0.5 + m)) / c); i <= Math.floor((cx + W * (0.5 + m)) / c); i++) {
+      for (let j = Math.floor((cy - H * (0.5 + m)) / c); j <= Math.floor((cy + H * (0.5 + m)) / c); j++) {
+        if (`./lib/streets/${i}_${j}.json` in STREET_FILES) cellKeys.push(`${i}_${j}`);
+      }
+    }
+  }
+  const cellsWanted = cellKeys.join(' ');
+  const requested = useRef(new Set<string>());   // each square is fetched once
+  useEffect(() => {
+    for (const key of cellsWanted ? cellsWanted.split(' ') : []) {
+      if (requested.current.has(key)) continue;
+      requested.current.add(key);
+      void STREET_FILES[`./lib/streets/${key}.json`]()
+        .then((d) => setStreets((s) => ({ ...s, [key]: d })))
+        .catch(() => requested.current.delete(key));   // try again next time it's in view
+    }
+  }, [cellsWanted]);
+  // How much road detail suits this zoom (see .mx-backdrop in styles.css).
+  const detail = W > STREETS_MAX_W ? 'far' : W > 750 ? 'mid' : W > 300 ? 'near' : 'close';
 
   let chip: ReactNode = null;
   if (!hasData) chip = status === 'error' ? 'Train positions unavailable' : 'Loading train positions…';
@@ -228,20 +242,19 @@ export default function SystemMap({
             <g className="mx-view" style={{
               transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
             }}>
-              <g className="mx-backdrop" aria-hidden="true">
-                <path className="dc" d={BACKDROP.dc} />
-                <path className="park" d={BACKDROP.parks} />
-                <path className="water" d={BACKDROP.water} />
-                <path className="road" d={BACKDROP.roads} />
+              <g className={`mx-backdrop ${detail}`} aria-hidden="true">
+                {bd && <>
+                  <path className="dc" d={bd.BACKDROP.dc} />
+                  <path className="park" d={bd.BACKDROP.parks} />
+                  <path className="water" d={bd.BACKDROP.water} />
+                  {cellKeys.map((key) => streets[key] ? <path key={key} className="street" d={streets[key]} /> : null)}
+                  <path className="major" d={bd.BACKDROP.major} />
+                  <path className="road" d={bd.BACKDROP.roads} />
+                </>}
               </g>
-              <filter id="mx-mute" colorInterpolationFilters="sRGB">
-                <feColorMatrix type="matrix" values={dark ? MUTE_DARK : MUTE_LIGHT} />
-              </filter>
-              <g className="mx-tiles" aria-hidden="true" filter="url(#mx-mute)">
-                {tiles.map((t) => (
-                  <image key={`${t.z}/${t.x}/${t.y}`} href={TILE_URL(t.z, t.x, t.y)}
-                         x={t.left} y={t.top} width={t.size * 1.002} height={t.size * 1.002} preserveAspectRatio="none" />
-                ))}
+              <g className="mx-places" aria-hidden="true" fontSize={PLACE_PX / k} letterSpacing={1.5 / k}
+                 strokeWidth={3 / k}>
+                {places.map((p) => <text key={p.text} x={p.x} y={p.y} textAnchor="middle">{p.text}</text>)}
               </g>
               <g className={'mx-lines' + (focusLine ? ' focus' : '')} aria-hidden="true">
                 {DRAW_ORDER.flatMap((l) => ROUTES.map((rt, i) => rt.line === l && (
@@ -359,9 +372,6 @@ export default function SystemMap({
             </g>
           </svg>
         )}
-        <div className="mx-attrib">
-          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors
-        </div>
         {chip && <div className="mx-mapchip">{chip}</div>}
         {closed && (
           <div className="mx-mapclosed">
