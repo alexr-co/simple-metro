@@ -599,11 +599,12 @@ body {
   .mx-stationhead { min-height: calc(2 * 26px * 1.04); padding-right: 84px; }
   .mx-root {
     flex: none; width: var(--pane); margin-left: 0;
-    border-right: 1px solid var(--rule); border-left: 1px solid transparent;
+    border-right: 1px solid var(--rule);
     transition: margin-left var(--slide), width var(--slide), border-color var(--slide);
   }
-  /* Map hidden: the pane slides to the centre and widens. */
-  .mx-app.nomap .mx-root { width: var(--pane-wide); margin-left: calc((100% - var(--pane-wide)) / 2); border-left-color: var(--rule); }
+  /* Map hidden: the pane slides to the centre and widens, and its divider
+     fades out (it fades back in as the map slides in). */
+  .mx-app.nomap .mx-root { width: var(--pane-wide); margin-left: calc((100% - var(--pane-wide)) / 2); border-right-color: transparent; }
   /* The map keeps its size and slides off to the right; once out of view it
      stops being drawn. */
   .mx-mapslot {
