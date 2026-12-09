@@ -18,7 +18,9 @@ A fast, real-time arrivals board for the Washington DC Metro.
   - Trains stopped mid-route for 2+ minutes show as held.
   - Stations named in service alerts, and stations with an elevator out, get a badge.
   - Zoom from the whole system down to a few stations. The zoom level is remembered.
+  - The map button hides it: the map slides away and the arrivals move to the centre.
   Narrower screens show only the arrivals.
+- Light and dark themes that follow the device, with a sun/moon button to pick one.
 
 ## How it works
 One **Cloudflare Worker** serves the whole site:
