@@ -68,7 +68,7 @@ function AgeChip({ updatedAt }: { updatedAt: number }) {
 }
 
 export default function SystemMap({
-  trains, station, nameOf, onPickStation, alertStations, outages, status, hasData, updatedAt,
+  trains, station, nameOf, onPickStation, alertStations, outages, status, hasData, updatedAt, onHide,
   hovered, selected, onHover, onSelect, dark,
 }: {
   trains: MapTrain[];
@@ -77,6 +77,7 @@ export default function SystemMap({
   onPickStation: (id: string) => void;
   alertStations: Set<string>;
   outages: ElevatorOutage[];
+  onHide: () => void;
   status: Status;
   hasData: boolean;                      // train positions have arrived at least once
   updatedAt: number | null;
@@ -238,6 +239,7 @@ export default function SystemMap({
           <button type="button" onClick={() => setZoom(zoom - 1)} disabled={zoom === 0} aria-label="Zoom out">−</button>
           <button type="button" onClick={() => setZoom(zoom + 1)} disabled={zoom === ZOOMS - 1} aria-label="Zoom in">+</button>
           <button type="button" className="wide" onClick={() => { setCenter(null); setZoom(DEFAULT_ZOOM); }}>Recenter</button>
+          <button type="button" className="wide" onClick={onHide}>Hide map</button>
         </div>
       </div>
 

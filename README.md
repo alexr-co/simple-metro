@@ -80,6 +80,11 @@ Worker falls back to WMATA's legacy `GetPrediction` JSON endpoint (nearest ~3 tr
 so the board never goes blank.
 
 ### The live map
+On screens at least 1024px wide the map sits beside the arrivals. **Hide map** (in the map's
+header) gives the arrivals the whole window instead, one column per platform, and **Show map**
+brings it back; the choice is remembered. While the map is hidden the app doesn't download
+train positions or elevator outages.
+
 The map is drawn at real proportions, over a map of the area that the app draws itself as
 SVG: water, parks, the DC boundary, freeways, major roads, and the names of cities and towns.
 Local streets appear as you zoom in. It's all US Census Bureau TIGER data (public domain),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import {
   LINES, STATIONS as FALLBACK_STATIONS,
@@ -32,7 +32,7 @@ const STALE_MS = 120_000;
 const SWITCH_HOLD_MS = 1_500;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
-const LS = { station: 'simply-wmata.station' };
+const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap' };
 // The live map shows beside the arrivals on screens at least this wide.
 const WIDE_QUERY = '(min-width: 1024px)';
 // A train stopped mid-route at least this long is shown as held.
@@ -247,10 +247,20 @@ function ArrivalRow({ t, lead, link }: { t: Train; lead: boolean; link?: RowLink
   );
 }
 
-function Platform({ trains, link }: { trains: Train[]; link?: RowLink }) {
+function Platform({ trains, link, heading }: { trains: Train[]; link?: RowLink; heading?: boolean }) {
   const sorted = [...trains].sort((a, b) => minRank(a.min) - minRank(b.min)).slice(0, 6);
+  // Full-screen board: each platform is a column, headed by its lines and
+  // where its trains are going.
+  const lines = [...new Set(trains.map((t) => t.line).filter((l): l is LineCode => l !== null))];
+  const dests = [...new Set(sorted.map((t) => t.dest).filter((d) => d && d !== 'No Passenger'))].slice(0, 2);
   return (
     <div className="mx-plat-block">
+      {heading && (
+        <div className="mx-plat-head">
+          <span className="mx-plat-lines">{lines.map((l) => <LineTile key={l} code={l} size={18} />)}</span>
+          {dests.length > 0 && <span className="mx-plat-to">to {dests.join(' · ')}</span>}
+        </div>
+      )}
       {sorted.length === 0
         ? <div className="mx-empty">No trains scheduled</div>
         : sorted.map((t, i) => <ArrivalRow key={i} t={t} lead={i === 0} link={link} />)}
@@ -589,6 +599,10 @@ export default function App() {
   // kept across station switches. `stopped` remembers since when each train
   // has been stopped at its current station (snapshot time), to spot holds.
   const wide = useWide();
+  // The map can be hidden, giving the arrivals the whole window (remembered).
+  const [showMap, setShowMap] = useState(() => localStorage.getItem(LS.map) !== '0');
+  const toggleMap = (on: boolean) => { setShowMap(on); localStorage.setItem(LS.map, on ? '1' : '0'); };
+  const mapOn = wide && showMap;
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [stopped, setStopped] = useState<Map<string, { stop: string; since: number }>>(() => new Map());
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
@@ -675,7 +689,7 @@ export default function App() {
     if (!station) return null;
     const id = ++reqId.current;
     try {
-      const board = await api.getBoard(station.codes, { vehicles: wide });
+      const board = await api.getBoard(station.codes, { vehicles: mapOn });
       if (id !== reqId.current) return null;
       setTrains(board.trains);
       setIncidents(board.incidents.filter((i) => i.lines.some((l) => station.lines.includes(l))));
@@ -707,7 +721,7 @@ export default function App() {
       setFailing(true);
       return 'failed';
     }
-  }, [station, wide]);
+  }, [station, mapOn]);
 
   // Poll loop: each fetch schedules the next one for just after the proxy's
   // next snapshot is due, rather than on a fixed interval. `gen` retires the
@@ -797,7 +811,7 @@ export default function App() {
 
   // Every station's elevator outages, for the map.
   useEffect(() => {
-    if (!wide) return;
+    if (!mapOn) return;
     let cancelled = false;
     const get = () => api.getElevator(null)
       .then((all) => { if (!cancelled) setOutages(all.filter((o) => o.unit === 'ELEVATOR')); })
@@ -805,7 +819,7 @@ export default function App() {
     get();
     const iv = setInterval(get, OUTAGES_POLL_MS);
     return () => { cancelled = true; clearInterval(iv); };
-  }, [wide]);
+  }, [mapOn]);
 
   // Browser back/forward → re-resolve the URL and update the active station.
   // Uses the latest `stations` list so navigation reflects live data once it
@@ -883,7 +897,7 @@ export default function App() {
   const placed = useMemo(
     () => (vehicles ?? []).map(placeVehicle).filter((p): p is Placed => p !== null), [vehicles]);
   const matches = useMemo(
-    () => (wide ? matchRows(trains, placed) : new Map<Train, Placed>()), [wide, trains, placed]);
+    () => (mapOn ? matchRows(trains, placed) : new Map<Train, Placed>()), [mapOn, trains, placed]);
   const etaById = new Map<string, string>();
   for (const [t, p] of matches) etaById.set(p.v.id, /^\d+$/.test(t.min) ? `${t.min} min` : t.min);
   const mapTrains: MapTrain[] = placed.map((p) => {
@@ -898,7 +912,7 @@ export default function App() {
   const alertStations = useMemo(() => incidentStations(allIncidents, stations), [allIncidents, stations]);
   // A followed train that has left service (or the map) is no longer selected.
   const selected = selectedTrain && placed.some((p) => p.v.id === selectedTrain) ? selectedTrain : null;
-  const rowLink: RowLink | undefined = wide ? {
+  const rowLink: RowLink | undefined = mapOn ? {
     linkFor: (t) => {
       const p = matches.get(t);
       if (!p) return null;
@@ -940,7 +954,7 @@ export default function App() {
   }, [recomputeCue, tab]);
 
   return (
-    <div className="mx-app" data-theme={dark ? 'dark' : 'light'}>
+    <div className={'mx-app' + (wide && !showMap ? ' nomap' : '')} data-theme={dark ? 'dark' : 'light'}>
     <div className="mx-root">
       <section className="mx-station">
         <div className="mx-stationhead">
@@ -964,6 +978,9 @@ export default function App() {
               <path d="M13.7 2.3v3h-3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
+          {wide && !showMap && (
+            <button type="button" className="mx-showmap" onClick={() => toggleMap(true)}>Show map</button>
+          )}
         </div>
 
         {/* Service alerts sit directly under the live status and above the tabs,
@@ -1014,6 +1031,7 @@ export default function App() {
 
       <div className="mx-boardwrap">
         <main className={'mx-board' + (holdOld ? ' switching' : '')} ref={boardRef} onScroll={recomputeCue}
+              style={{ '--cols': Math.max(1, groupKeys.length) } as CSSProperties}
               aria-busy={holdOld}>
           {tab === 'arrivals' ? (
             <>
@@ -1053,7 +1071,7 @@ export default function App() {
                 </div>
               )}
               {(status === 'live' || status === 'reconnecting') &&
-                groupKeys.map((g) => <Platform key={g} trains={groups[g]} link={rowLink} />)}
+                groupKeys.map((g) => <Platform key={g} trains={groups[g]} link={rowLink} heading={wide && !showMap} />)}
             </>
           ) : station ? (
             <InfoTab station={station} times={times} elevator={elevator}
@@ -1077,13 +1095,14 @@ export default function App() {
 
       <InfoSheet open={sheet} status={status} onClose={() => setSheet(false)} />
     </div>
-    {wide && (
+    {mapOn && (
       <SystemMap
         trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
         alertStations={alertStations} outages={outages} status={status}
         hasData={vehicles !== null} updatedAt={updatedAt}
         hovered={hoveredTrain} selected={selected}
         onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}
+        onHide={() => toggleMap(false)}
       />
     )}
     </div>

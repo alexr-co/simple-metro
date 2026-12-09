@@ -577,6 +577,47 @@ body {
 @media (min-width: 1024px) and (max-width: 1279px) {
   .mx-root { width: 380px; }
 }
+
+/* ── desktop with the map hidden: the arrivals fill the window, one column
+   per platform, like a station departure board ── */
+.mx-showmap {
+  margin-left: auto; padding: 5px 11px; border: 1px solid var(--rule); border-radius: 8px;
+  background: none; color: var(--ink); cursor: pointer;
+  font: inherit; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.mx-showmap:hover { border-color: var(--ink); }
+.mx-showmap:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mx-plat-head {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 14px 4px 10px;
+  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.mx-plat-lines { display: inline-flex; gap: 4px; flex-shrink: 0; }
+.mx-plat-to { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 1024px) {
+  .mx-app.nomap .mx-root { flex: 1; width: auto; border-right: none; }
+  .mx-app.nomap .mx-station { padding: 28px 40px 14px; }
+  .mx-app.nomap .mx-stationName { font-size: 34px; }
+  .mx-app.nomap .mx-stationhead { min-height: 0; }
+  .mx-app.nomap .mx-tabs { width: 100%; max-width: 480px; margin-left: 40px; border-bottom: none; }
+  .mx-app.nomap .mx-picker { padding-left: 40px; padding-right: 40px; }
+  .mx-app.nomap .mx-picker > * { max-width: 480px; }
+  .mx-app.nomap .mx-board {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 0 36px; align-content: start; padding: 6px 40px 32px;
+    /* Columns are at most 480px wide: a station with two platforms doesn't
+       stretch them across the whole window. --cols is the platform count. */
+    max-width: calc(var(--cols, 4) * 480px + (var(--cols, 4) - 1) * 36px + 80px);
+  }
+  /* Loading, errors, "no arrivals" and the Info tab span the full width. */
+  .mx-app.nomap .mx-board > :not(.mx-plat-block) { grid-column: 1 / -1; }
+  .mx-app.nomap .mx-board > .mx-info { max-width: 760px; }
+  .mx-app.nomap .mx-board > .mx-plat-block,
+  .mx-app.nomap .mx-board > .mx-plat-block:first-child { border-top: 1.5px solid var(--rule-strong); }
+  .mx-app.nomap .mx-row { height: 62px; padding: 0 4px; }
+  .mx-app.nomap .mx-dest { font-size: 18px; }
+  .mx-app.nomap .mx-cars { font-size: 11px; }
+  .mx-app.nomap .mx-minnum, .mx-app.nomap .mx-minword { font-size: 36px; }
+}
 .mx-row.linked { cursor: pointer; }
 .mx-row.linked:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .mx-row.hl { background: var(--tint); }
