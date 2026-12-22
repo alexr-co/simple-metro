@@ -99,10 +99,13 @@ LINES = {r: centreline(r) for r in ROUTES}
 # There the lines stay side by side in the slots given here, then ease back to
 # their own once the tracks are apart. Each parting: the station, then two
 # branches of {route: slot}, each with a station further along it. The slots
-# carry on from the shared track, so nothing crosses. (At East Falls Church,
-# Silver leaves on Orange's north side; the swap is under the station's ring.)
+# carry on from the shared track, so nothing crosses, except west of East Falls
+# Church: Silver runs on Orange's south side but leaves to the north, so it
+# crosses over where it turns off. A pair of slots is a gradual move from one to
+# the other: there Orange moves onto its own track, to meet West Falls Church's
+# marker, and Silver passes beside it.
 PARTINGS = [
-    ('K05', ('K06', {'OR': 0}), ('N01', {'SV_G': -1, 'SV_D': -1})),
+    ('K05', ('K06', {'OR': (-0.5, 0)}), ('N01', {'SV_G': (0.5, 1), 'SV_D': (0.5, 1)})),
     ('C05', ('K01', {'OR': -1, 'SV_G': 0, 'SV_D': 0}), ('C06', {'BL': 1})),
     ('C07', ('F03', {'YL': 0.5}), ('C06', {'BL': -0.5})),
     ('C13', ('C14', {'YL': 0.5}), ('J02', {'BL': -0.5})),
@@ -111,7 +114,11 @@ PARTINGS = [
 ]
 APART = 15      # tracks this far apart (100 m) no longer need separate slots
 EASE = 45       # and the lines take this long to ease back
+MOVE = 200      # length of a gradual move between two slots
 STEP = 5        # spacing of the points added for it
+
+def smooth(t):
+    t = min(1, max(0, t)); return t * t * (3 - 2 * t)
 
 def outward(r, st, to):
     """Route r from station st towards `to`: its points, slots, and whether that's backwards."""
@@ -147,10 +154,12 @@ def part(st, one, other):
                         # The same track, surveyed twice: use one centre line for both.
                         d, w = gap(q); f = min(1, max(0, (8 - d) / 6))
                         q = [q[t] + (w[t] - q[t]) * f for t in (0, 1)]
-                    t = min(1, max(0, (s + L * (k - 0.5) / n - shared) / EASE))
-                    t = t * t * (3 - 2 * t)
+                    along = s + L * (k - 0.5) / n
+                    t = smooth((along - shared) / EASE)
+                    s0, s1 = slot if isinstance(slot, tuple) else (slot, slot)
+                    here = s0 + (s1 - s0) * smooth(along / MOVE)
                     out.append([*q, b[2] if k == n else None])
-                    outs.append(slot + (slots[i] - slot) * t)
+                    outs.append(here + (slots[i] - here) * t)
                 s += L
             # Drop the added points that turned out not to matter.
             keep, keeps, i = [out[0]], [], 0

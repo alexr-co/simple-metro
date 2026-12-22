@@ -36,7 +36,7 @@ type Backdrop = typeof import('./lib/system-backdrop');
 const STREET_FILES = import.meta.glob<string>('./lib/streets/*.json', { import: 'd' });
 const STREETS_MAX_W = 1300;     // local streets show from this zoom in (map units across)
 const LINE_ORDER: LineCode[] = ['RD', 'OR', 'SV', 'BL', 'YL', 'GR'];
-const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'SV', 'OR', 'RD'];
+const DRAW_ORDER: LineCode[] = ['YL', 'GR', 'BL', 'OR', 'SV', 'RD'];
 const GLOW: Record<LineCode, string> = {
   RD: '200,16,46', OR: '224,122,0', SV: '150,160,164', BL: '30,140,230', YL: '242,195,0', GR: '0,169,79',
 };
