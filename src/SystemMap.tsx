@@ -12,7 +12,7 @@ import { ROUTES, MARKERS } from './lib/system-map';
 import {
   DEFAULT_ZOOM, MAX_ZOOM, clampZoom, pointAt, viewAt, zoomAround, type Point,
 } from './lib/map-view';
-import { BADGE_PX, LABEL_PX, PLACE_PX, badgeSpot, placeLabels, placePlaces } from './lib/map-labels';
+import { BADGE_PX, LABEL_PX, PLACE_PX, badgeSpot, placeLabels, placePlaces, stationLabelBox } from './lib/map-labels';
 import {
   dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
   pitchPx, ringRadiusPx, trainRadiusPx,
@@ -56,6 +56,7 @@ const DRAG_PX = 5, TOUCH_DRAG_PX = 10;
 // nearest neighbour's.
 const TOUCH = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 const TOUCH_STATION_PX = 20, TOUCH_TRAIN_PX = 14;
+const LABEL_HIT_PX = TOUCH ? 5 : 2;   // around a station's name
 const NEAREST = new Map(MARKERS.map((m) => [m.id,
   Math.min(...MARKERS.filter((o) => o !== m).map((o) => Math.hypot(o.x - m.x, o.y - m.y)))]));
 const HIGHLIGHT_FADE_MS = 300; // keep in step with .mx-ahead in styles.css
@@ -444,12 +445,24 @@ export default function SystemMap({
                   <text key={lb.id} x={lb.x} y={lb.y} textAnchor={lb.anchor}>{lb.text}</text>
                 ))}
               </g>
+              {/* Station names pick their station too, and so do the badges after them. */}
+              <g aria-hidden="true">
+                {labels.map((lb) => {
+                  const [x0, y0, x1, y1] = stationLabelBox(lb, k, LABEL_HIT_PX / k);
+                  return (
+                    <rect key={lb.id} x={x0} y={y0} width={x1 - x0} height={y1 - y0} className="mx-labelhit"
+                          onClick={click(() => onPickStation(lb.id))}>
+                      <title>{nameOf(lb.id)}</title>
+                    </rect>
+                  );
+                })}
+              </g>
               {/* Service alerts and elevator outages, after station names. */}
               <g aria-hidden="true">
                 {[...alertStations].map((id) => {
                   const at = badgeAt(id, 'alert');
                   return at && (
-                    <g key={'a' + id} transform={at} className="mx-alertmark">
+                    <g key={'a' + id} transform={at} className="mx-alertmark" onClick={click(() => onPickStation(id))}>
                       <title>{`Service alert: ${nameOf(id)}`}</title>
                       <AlertMark />
                     </g>
@@ -458,7 +471,7 @@ export default function SystemMap({
                 {[...outageIds].map((id) => {
                   const at = badgeAt(id, 'outage');
                   return at && (
-                    <g key={'e' + id} transform={at} className="mx-outmark">
+                    <g key={'e' + id} transform={at} className="mx-outmark" onClick={click(() => onPickStation(id))}>
                       <title>{`Elevator out at ${nameOf(id)}: ${outageText(id)}`}</title>
                       <OutageMark />
                     </g>
