@@ -201,7 +201,7 @@ function LineTile({ code, size = 22 }: { code: LineCode | null; size?: number })
   );
 }
 
-// In the search results: what's a station and what's a landmark.
+// In search results with landmarks in them: which is which.
 const StationMark = () => <span className="mx-stationmark" aria-hidden="true">M</span>;
 const PlaceMark = () => (
   <svg className="mx-placemark" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -472,7 +472,7 @@ function StationPicker({
             aria-selected={s.name === value}
             className={'mx-selectopt' + (s.name === value ? ' active' : '')}
             onClick={() => pick(s)}>
-      <StationMark />{s.name}
+      {places.length > 0 && <StationMark />}{s.name}
     </button>
   ));
   const placeRows = places.map(({ place, walks }) => (

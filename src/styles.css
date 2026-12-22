@@ -394,7 +394,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   /* No grey flash when tapping a row to scroll on touch devices. */
   -webkit-tap-highlight-color: transparent;
 }
-/* Stations get an M, landmarks a pin. */
+/* When landmarks are listed, they get a pin and stations an M. */
 .mx-stationmark {
   flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center;
   background: var(--ink); color: var(--card); font-size: 12px; font-weight: 800; line-height: 1;
