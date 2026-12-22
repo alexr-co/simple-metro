@@ -681,8 +681,12 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 }
 .mx-lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; transition: opacity 0.3s; }
 .mx-stage.dark .mx-lines polyline { opacity: 0.92; }
-.mx-lines.focus polyline { opacity: 0.2; }
-.mx-lines.focus polyline.on { opacity: 1; }
+/* Following a train: the track ahead of it lights up, the rest of its line
+   dims, and the other lines dim more. */
+.mx-stage .mx-lines.focus polyline { opacity: 0.2; }
+.mx-stage .mx-lines.focus polyline.on { opacity: 0.4; }
+.mx-stage .mx-lines.focus polyline.ahead { opacity: 1; }
+.mx-stage .mx-lines.focus polyline.ahead.glow { opacity: 0.35; }
 .mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); }
 .mx-labels text {
   fill: var(--ink); font-family: var(--mono); font-weight: 600; text-transform: uppercase;

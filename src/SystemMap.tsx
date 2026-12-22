@@ -17,7 +17,7 @@ import {
   dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
   pitchPx, ringRadiusPx, trainRadiusPx,
 } from './lib/map-geometry';
-import { STATION_XY, mapId, type Placed } from './lib/train-position';
+import { STATION_XY, mapId, trackAhead, type Placed } from './lib/train-position';
 import { useNowSecond } from './lib/now';
 
 export interface MapTrain {
@@ -259,6 +259,7 @@ export default function SystemMap({
 
   const sel = trains.find((t) => t.p.v.id === selected) ?? null;
   const focusLine = sel?.p.v.line ?? null;
+  const ahead = sel && trackAhead(sel.p);
   const stale = status === 'reconnecting' || status === 'error';
   // Lines, stations and trains have on-screen sizes; in map units they're px / k.
   const r = trainRadiusPx(k) / k;
@@ -396,6 +397,12 @@ export default function SystemMap({
                   <polyline key={i} points={tracks[i].map(([x, y]) => `${x},${y}`).join(' ')}
                             stroke={LINES[l].color} strokeWidth={lineWidthPx(k) / k} className={focusLine === l ? 'on' : ''} />
                 )))}
+                {/* The followed train's way to its last stop. */}
+                {ahead && [2.6, 1.15].map((wider, i) => (
+                  <polyline key={'ahead' + i} className={i === 0 ? 'ahead glow' : 'ahead'} stroke={LINES[ahead.line].color}
+                            points={offsetPath(ahead, pitchPx(kq) / kq).map(([x, y]) => `${x},${y}`).join(' ')}
+                            strokeWidth={(lineWidthPx(k) * wider) / k} />
+                ))}
               </g>
               <g className="mx-stations" aria-hidden="true" style={{ strokeWidth: markerStrokePx(k) / k }}>
                 {MARKERS.map((m) => {

@@ -14,6 +14,7 @@ export const STATION_XY: ReadonlyMap<string, { x: number; y: number }> =
 // A route walked in one direction: its track's centre line with cumulative
 // distances, and how far along it each station is.
 interface Directed {
+  track: MapRoute;
   line: LineCode;
   dir: 0 | 1;
   stations: string[];                 // map ids, in travel order
@@ -36,7 +37,7 @@ function direct(route: MapRoute, dir: 0 | 1): Directed {
       if (!at.has(id)) { at.set(id, cum[i]); stations.push(id); }
     }
   });
-  return { line: route.line, dir, stations, path, cum, at };
+  return { track: route, line: route.line, dir, stations, path, cum, at };
 }
 
 const DIRECTED: Directed[] = ROUTES.flatMap((r) => [direct(r, 0), direct(r, 1)]);
@@ -101,6 +102,9 @@ function pickRoute(v: Vehicle): Directed | null {
   if (v.dest) {
     const byDest = cands.find((d) => d.stations[d.stations.length - 1] === mapId(v.dest!));
     if (byDest) return byDest;
+    // Turning back early: any of the line's routes that gets that far.
+    const past = cands.find((d) => d.at.has(mapId(v.dest!)));
+    if (past) return past;
   }
   return cands[0] ?? null;
 }
@@ -121,6 +125,31 @@ export function placeVehicle(v: Vehicle): Placed | null {
   const f = gps == null ? 0.5 : (gps - sPrev) / (sNext - sPrev || 1);
   const s = sPrev + (sNext - sPrev) * Math.min(MAX_FRACTION, Math.max(MIN_FRACTION, f));
   return { v, ...pointAt(route, s), at: null, next, s, route };
+}
+
+/** The track a train still has to cover: from where it is to its last stop,
+    which can be short of the end of the line. null once it's there. */
+export function trackAhead(p: Placed): MapRoute | null {
+  const { track, dir, cum, at, stations } = p.route;
+  const total = cum[cum.length - 1];
+  const end = (p.v.dest ? at.get(mapId(p.v.dest)) : undefined) ?? at.get(stations[stations.length - 1])!;
+  if (end <= p.s) return null;
+  // The track is drawn in direction 0, so that lines sharing it stay on their own sides.
+  const from = dir === 0 ? p.s : total - end, to = dir === 0 ? end : total - p.s;
+  const path: MapRoute['path'] = [], slots: number[] = [];
+  let s = 0;
+  for (let i = 0; i < track.path.length - 1; i++) {
+    const [x0, y0] = track.path[i], [x1, y1] = track.path[i + 1];
+    const len = Math.hypot(x1 - x0, y1 - y0), a = Math.max(from, s), b = Math.min(to, s + len);
+    if (b - a > 1e-6) {
+      const on = (d: number): [number, number, null] => [x0 + ((x1 - x0) * (d - s)) / len, y0 + ((y1 - y0) * (d - s)) / len, null];
+      if (path.length === 0) path.push(on(a));
+      path.push(on(b));
+      slots.push(track.slots[i]);
+    }
+    s += len;
+  }
+  return path.length > 1 ? { line: track.line, stations: [], path, slots } : null;
 }
 
 /** Stations strictly between a placed train and `station` (map id) on its way

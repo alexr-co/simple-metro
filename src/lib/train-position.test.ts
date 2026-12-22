@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal,
+  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, STATION_XY,
 } from './train-position';
 import { LATLON, PROJ, ROUTES } from './system-map';
 import { STATIONS, type Train, type Vehicle } from './metro-data';
@@ -107,6 +107,36 @@ describe('matchRows', () => {
   it('doesn\'t pair a train going somewhere else', () => {
     const shortTurn = placeVehicle(veh({ id: 's', stop: 'A01', dest: 'B35' }))!;
     expect(matchRows([train({})], [shortTurn]).size).toBe(0);
+  });
+});
+
+describe('trackAhead', () => {
+  const ends = (o: Partial<Vehicle>) => {
+    const t = trackAhead(placeVehicle(veh({ at: true, ...o }))!)!;
+    return [t.path[0], t.path[t.path.length - 1]].map(([x, y]) => ({ x, y }));
+  };
+  const near = (p: { x: number; y: number }, id: string) => {
+    expect(p.x).toBeCloseTo(STATION_XY.get(id)!.x, 0);
+    expect(p.y).toBeCloseTo(STATION_XY.get(id)!.y, 0);
+  };
+
+  it('runs from the train to the end of the line', () => {
+    const [a, b] = ends({ line: 'SV', dir: 0, stop: 'C05', dest: 'G05' });
+    near(a, 'C05'); near(b, 'G05');
+  });
+
+  it('stops at the last stop of a train that turns back early', () => {
+    const [a, b] = ends({ line: 'SV', dir: 0, stop: 'C05', dest: 'D02' });
+    near(a, 'C05'); near(b, 'D02');
+  });
+
+  it('works in the other direction', () => {
+    const [a, b] = ends({ line: 'BL', dir: 1, stop: 'C01', dest: 'C09' });
+    near(a, 'C09'); near(b, 'A01');
+  });
+
+  it('is nothing once the train is at its last stop', () => {
+    expect(trackAhead(placeVehicle(veh({ line: 'SV', at: true, stop: 'D02', dest: 'D02' }))!)).toBeNull();
   });
 });
 
