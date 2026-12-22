@@ -3,6 +3,7 @@ import {
   mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, withMapLines, jumped, STATION_XY,
 } from './train-position';
 import { LATLON, PROJ, ROUTES } from './system-map';
+import { offsetPath } from './map-geometry';
 import { STATIONS, type Station, type Train, type Vehicle } from './metro-data';
 
 const veh = (o: Partial<Vehicle>): Vehicle => ({
@@ -70,6 +71,25 @@ describe('placeVehicle', () => {
     const a = placeVehicle(veh({ stop: 'A01' }))!.angle;      // Farragut North → Metro Center
     const b = placeVehicle(veh({ dir: 1, stop: 'A02' }))!.angle;   // Metro Center → Farragut North
     expect(Math.abs(((a - b + 540) % 360) - 180)).toBeGreaterThan(179);
+  });
+
+  it('puts every train on its own line, in both directions, at and between stations', () => {
+    const d = 6;                                     // line spacing, map units
+    const off: string[] = [];
+    for (const r of ROUTES) for (const dir of [0, 1] as const) for (const at of [true, false]) for (const stop of r.stations) {
+      const ends = [r.stations[r.stations.length - 1], r.stations[0]];
+      const p = placeVehicle(veh({ line: r.line, dir, stop, at, dest: ends[dir] }))!;
+      const x = p.x + p.side[0] * d, y = p.y + p.side[1] * d;
+      const line = offsetPath(r, d);
+      let min = Infinity;
+      for (let i = 1; i < line.length; i++) {
+        const [[ax, ay], [bx, by]] = [line[i - 1], line[i]], dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1e-9)));
+        min = Math.min(min, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+      }
+      if (min > 1) off.push(`${r.line} ${dir} ${at ? 'at' : 'before'} ${stop}: ${min.toFixed(1)}`);
+    }
+    expect(off).toEqual([]);
   });
 
   it('follows the Silver line to whichever end the trip goes to', () => {
