@@ -142,13 +142,15 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   background: transparent; border: none; padding: 0; cursor: pointer;
   font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit;
 }
-.mx-srcbtn:hover .mx-srclabel { color: var(--muted); }
+/* Hover styles are only for real pointers: on touch, the last thing tapped
+   stays "hovered" until you tap elsewhere. */
+@media (hover: hover) { .mx-srcbtn:hover .mx-srclabel { color: var(--muted); } }
 .mx-refresh {
   display: inline-flex; align-items: center; justify-content: center;
   width: 26px; height: 26px; border: none; background: transparent;
   color: var(--muted); cursor: pointer; border-radius: 50%; flex-shrink: 0;
 }
-.mx-refresh:hover { color: var(--ink); background: var(--rule); }
+@media (hover: hover) { .mx-refresh:hover { color: var(--ink); background: var(--rule); } }
 .mx-refresh svg { display: block; animation: mxspin 0.6s ease; }
 @keyframes mxspin { from { transform: rotate(0); } to { transform: rotate(360deg); } }
 
@@ -571,7 +573,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   border: 1px solid var(--rule); border-radius: 8px; background: transparent;
   color: var(--ink); cursor: pointer; transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
-.mx-panebtn:hover { border-color: var(--muted); }
+@media (hover: hover) { .mx-panebtn:hover { border-color: var(--muted); } }
 .mx-panebtn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .mx-panebtn[aria-pressed='false'] { color: var(--muted); }
 .mx-panebtn[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
