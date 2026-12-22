@@ -12,7 +12,7 @@ import { search } from './lib/station-search';
 import { MAX_WALK_MIN, stationsNear } from './lib/landmarks';
 import { useNowSecond } from './lib/now';
 import {
-  withMapLines, placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
+  withMapLines, placeVehicle, jumped, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
 } from './lib/train-position';
 import SystemMap, { type MapTrain } from './SystemMap';
 
@@ -33,6 +33,10 @@ const STALE_MS = 120_000;
 // On a station switch, the old board stays up (dimmed) this long at most while
 // the new one loads; after that the board shows "Loading arrivals…".
 const SWITCH_HOLD_MS = 1_500;
+// Trains glide from one snapshot's positions to the next. After a longer gap
+// than this (the tab was in the background, say) the old positions mean
+// nothing, so trains fade in at the new ones instead.
+const GLIDE_MAX_GAP_MS = 20_000;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
 const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: THEME_KEY };
@@ -675,14 +679,18 @@ export default function App() {
   const wide = useWide();
   // The map can be hidden, giving the arrivals the whole window (remembered).
   const [showMap, setShowMap] = useState(() => localStorage.getItem(LS.map) !== '0');
-  const toggleMap = (on: boolean) => { setShowMap(on); localStorage.setItem(LS.map, on ? '1' : '0'); };
+  const toggleMap = (on: boolean) => { if (on) setVehicles(null); setShowMap(on); localStorage.setItem(LS.map, on ? '1' : '0'); };
   // On a small screen the map and the arrivals take turns. It always starts on
   // the arrivals, and the map isn't loaded until it's first opened.
   const [phoneMap, setPhoneMap] = useState(false);
   const [phoneMapUsed, setPhoneMapUsed] = useState(false);
-  const togglePhoneMap = () => { setPhoneMap(!phoneMap); setPhoneMapUsed(true); };
+  const togglePhoneMap = () => { if (!phoneMap) setVehicles(null); setPhoneMap(!phoneMap); setPhoneMapUsed(true); };
   const mapOn = wide ? showMap : phoneMap;
+  // Opening the map drops the positions from last time, so trains appear once,
+  // where they are now. `trainBatch` changes when they should fade in afresh.
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  const [trainBatch, setTrainBatch] = useState(0);
+  const vehiclesAt = useRef(0);
   const [stopped, setStopped] = useState<Map<string, { stop: string; since: number }>>(() => new Map());
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
   const [outages, setOutages] = useState<ElevatorOutage[]>([]);
@@ -775,6 +783,8 @@ export default function App() {
       const vs = board.vehicles;
       if (vs) {
         setVehicles(vs);
+        if (board.generatedAt - vehiclesAt.current > GLIDE_MAX_GAP_MS) setTrainBatch((n) => n + 1);
+        vehiclesAt.current = board.generatedAt;
         setStopped((prev) => {
           const next = new Map<string, { stop: string; since: number }>();
           for (const v of vs) {
@@ -974,6 +984,14 @@ export default function App() {
   const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
   const placed = useMemo(
     () => (vehicles ?? []).map(placeVehicle).filter((p): p is Placed => p !== null), [vehicles]);
+  // How many times each train has jumped, so it can fade in there, not glide.
+  const [lastPlaced, setLastPlaced] = useState(placed);
+  const [jumps, setJumps] = useState<ReadonlyMap<string, number>>(new Map());
+  if (placed !== lastPlaced) {
+    setLastPlaced(placed);
+    const ids = jumped(lastPlaced, placed);
+    if (ids.length > 0) setJumps(new Map([...jumps, ...ids.map((id) => [id, (jumps.get(id) ?? 0) + 1] as const)]));
+  }
   const matches = useMemo(
     () => (mapOn ? matchRows(trains, placed) : new Map<Train, Placed>()), [mapOn, trains, placed]);
   const etaById = new Map<string, string>();
@@ -984,7 +1002,7 @@ export default function App() {
     const ending = p.at != null && (isTerminal(p.at) || (p.v.dest != null && mapId(p.v.dest) === p.at));
     const since = p.at && !ending ? stopped.get(p.v.id)?.since : undefined;
     const mins = since != null && updatedAt != null ? (updatedAt - since) / 60_000 : 0;
-    return { p, heldMin: mins >= HELD_AFTER_MIN ? Math.round(mins) : null, eta: etaById.get(p.v.id) ?? null };
+    return { p, jumps: jumps.get(p.v.id) ?? 0, heldMin: mins >= HELD_AFTER_MIN ? Math.round(mins) : null, eta: etaById.get(p.v.id) ?? null };
   });
   const heldById = new Map(mapTrains.filter((t) => t.heldMin != null).map((t) => [t.p.v.id, t.heldMin!]));
   // Stations alerts are about, and the others on a line with an alert: together,
@@ -1039,7 +1057,7 @@ export default function App() {
   const map = (
     <div className={'mx-mapslot' + (mapOn ? '' : ' out')} inert={!mapOn}>
       <SystemMap
-        trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
+        trains={mapTrains} batch={trainBatch} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
         alertStations={alertStations} lineAlertStations={lineAlertStations} outages={outages} status={status}
         hasData={vehicles !== null} updatedAt={updatedAt}
         hovered={hoveredTrain} selected={selected}

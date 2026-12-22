@@ -22,6 +22,7 @@ import { useNowSecond } from './lib/now';
 
 export interface MapTrain {
   p: Placed;
+  jumps: number;             // goes up when it's suddenly elsewhere: it fades in there
   heldMin: number | null;    // minutes stopped at a station mid-route, once that's long enough to call it held
   eta: string | null;        // "4 MIN" / "ARR" / "BRD" at the selected station, if it's on the board
 }
@@ -76,10 +77,11 @@ function AgeChip({ updatedAt }: { updatedAt: number }) {
 }
 
 export default function SystemMap({
-  trains, station, nameOf, onPickStation, alertStations, lineAlertStations, outages, status, hasData, updatedAt,
+  trains, batch, station, nameOf, onPickStation, alertStations, lineAlertStations, outages, status, hasData, updatedAt,
   hovered, selected, onHover, onSelect, dark,
 }: {
   trains: MapTrain[];
+  batch: number;                         // when this changes, trains fade in rather than glide
   station: string;                       // map id of the selected station
   nameOf: (id: string) => string;
   onPickStation: (id: string) => void;
@@ -95,7 +97,9 @@ export default function SystemMap({
   onSelect: (id: string | null) => void;
   dark: boolean;
 }) {
-  // Stage size, for the zoom scale. While the window is being resized the
+  // Stage size, for the zoom scale. The header above the map can change height
+  // when another station is picked; the map glides through that. While the
+  // window is being resized, though, the
   // view follows the size directly: gliding there (the transition used for
   // zooming and switching stations) would restart every frame and wobble.
   const stageRef = useRef<HTMLDivElement>(null);
@@ -105,8 +109,12 @@ export default function SystemMap({
     const el = stageRef.current;
     if (!el) return;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let win = '';
     const ro = new ResizeObserver(([e]) => {
       setSize({ w: e.contentRect.width, h: e.contentRect.height });
+      const now = `${window.innerWidth}x${window.innerHeight}`;
+      if (now === win) return;
+      win = now;
       setResizing(true);
       clearTimeout(settle);
       settle = setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
@@ -318,7 +326,7 @@ export default function SystemMap({
       : Math.max(TAG_EDGE_PX - screenX, Math.min(-tagW / 2, size.w - TAG_EDGE_PX - tagW - screenX));
     const tagY = fitsRight || fitsLeft ? 0 : r * 2.6 * k + 29;
     return (
-      <g key={v.id} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
+      <g key={`${batch} ${v.id} ${t.jumps}`} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
         <g transform={`scale(${1 / k}) translate(${tagX} ${tagY})`} className="mx-tag">
           <rect y={-21} width={tagW} height={42} rx={8} />
           <text x={11} y={-4}>{line1.toUpperCase()}</text>
@@ -395,12 +403,13 @@ export default function SystemMap({
       <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '') + (wheeling ? ' wheeling' : '') + (resizing ? ' resizing' : '')}
            ref={stageRef}>
         {size.w > 0 && (
-          <svg width="100%" height="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+          <svg width="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
                onClick={click(() => onSelect(null))}
                role="group" aria-label={`Map of Metro lines centred on ${nameOf(station)}`}>
             <g className="mx-view" style={{
-              transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
+              // Measured up from the bottom, which stays put when the header changes height.
+              transform: `translate(${size.w / 2}px, calc(100lvh - ${size.h / 2}px)) scale(${k}) translate(${-cx}px, ${-cy}px)`,
             }}>
               <g className={`mx-backdrop ${detail}`} aria-hidden="true">
                 {bd && <>
@@ -506,7 +515,7 @@ export default function SystemMap({
                   </circle>
                 ))}
               </g>
-              <g className={stale ? 'mx-trains stale' : 'mx-trains'}>
+              <g key={batch} className={stale ? 'mx-trains stale' : 'mx-trains'}>
                 {sorted.map((t) => {
                   const { v, x, y, angle } = t.p;
                   const isSel = v.id === selected, isHov = v.id === hovered;
@@ -518,7 +527,7 @@ export default function SystemMap({
                   const dim = focusLine && v.line !== focusLine;
                   const toggle = () => onSelect(isSel ? null : v.id);
                   return (
-                    <g key={v.id} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
+                    <g key={`${v.id} ${t.jumps}`} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
                        role="button" tabIndex={0} aria-pressed={isSel}
                        aria-label={`${ln.name} line train to ${dest}, ${where.toLowerCase()}`}
                        onClick={(e) => { e.stopPropagation(); click(toggle)(); }} onKeyDown={keyActivate(toggle)}
@@ -542,7 +551,7 @@ export default function SystemMap({
             </g>
           </svg>
         )}
-        {chip && <div className="mx-mapchip">{chip}</div>}
+        {chip && <div className={'mx-mapchip' + (hasData ? '' : ' loading')}>{chip}</div>}
         {closed && (
           <div className="mx-mapclosed">
             <div className="t">No trains running right now</div>
