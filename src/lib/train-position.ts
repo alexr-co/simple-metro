@@ -11,6 +11,15 @@ export const mapId = (code: string): string => MAP_ALIAS[code] ?? code;
 export const STATION_XY: ReadonlyMap<string, { x: number; y: number }> =
   new Map(MARKERS.map((m) => [m.id, { x: m.x, y: m.y }]));
 
+const LINES_AT = new Map<string, Set<LineCode>>();     // by platform code
+for (const r of ROUTES) for (const c of r.stations) LINES_AT.set(c, (LINES_AT.get(c) ?? new Set()).add(r.line));
+
+/** Stations with every line the map runs through them. WMATA's station list
+    leaves some out (Yellow north of Fort Totten, Silver to New Carrollton). */
+export const withMapLines = (stations: Station[]): Station[] => stations.map((s) => ({
+  ...s, lines: [...new Set([...s.lines, ...s.codes.flatMap((c) => [...(LINES_AT.get(c) ?? [])])])],
+}));
+
 // A route walked in one direction: its track's centre line with cumulative
 // distances, and how far along it each station is.
 interface Directed {

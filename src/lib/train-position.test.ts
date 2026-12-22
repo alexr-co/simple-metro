@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, STATION_XY,
+  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, withMapLines, STATION_XY,
 } from './train-position';
 import { LATLON, PROJ, ROUTES } from './system-map';
-import { STATIONS, type Train, type Vehicle } from './metro-data';
+import { STATIONS, type Station, type Train, type Vehicle } from './metro-data';
 
 const veh = (o: Partial<Vehicle>): Vehicle => ({
   id: 'T', line: 'RD', dir: 0, stop: 'A01', at: false, lat: null, lon: null, cars: 8, dest: null, ...o,
@@ -21,6 +21,18 @@ describe('mapId', () => {
     expect(mapId('C01')).toBe('A01');
     expect(mapId('F03')).toBe('D03');
     expect(mapId('A02')).toBe('A02');
+  });
+});
+
+describe('withMapLines', () => {
+  const lines = (name: string, codes: string[], l: Station['lines']) => withMapLines([{ name, codes, lines: l }])[0].lines;
+  it('adds lines WMATA leaves out, after the ones it lists', () => {
+    expect(lines('Greenbelt', ['E10'], ['GR'])).toEqual(['GR', 'YL']);
+    expect(lines('New Carrollton', ['D13'], ['OR'])).toEqual(['OR', 'SV']);
+  });
+  it('leaves complete stations alone', () => {
+    expect(lines('Metro Center', ['A01', 'C01'], ['RD', 'BL', 'OR', 'SV'])).toEqual(['RD', 'BL', 'OR', 'SV']);
+    expect(lines('Branch Ave', ['F11'], ['GR'])).toEqual(['GR']);
   });
 });
 

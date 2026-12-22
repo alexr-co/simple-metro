@@ -12,7 +12,7 @@ import { search } from './lib/station-search';
 import { MAX_WALK_MIN, stationsNear } from './lib/landmarks';
 import { useNowSecond } from './lib/now';
 import {
-  placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
+  withMapLines, placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
 } from './lib/train-position';
 import SystemMap, { type MapTrain } from './SystemMap';
 
@@ -652,7 +652,7 @@ export default function App() {
     return () => mq.removeEventListener('change', fn);
   }, []);
 
-  const [stations, setStations] = useState<Station[]>(FALLBACK_STATIONS);
+  const [stations, setStations] = useState<Station[]>(() => withMapLines(FALLBACK_STATIONS));
   // Initial station resolution: URL → localStorage → default.
   // FALLBACK_STATIONS matches the live list for slug lookup; once live data
   // arrives the same name flows through unchanged.
@@ -756,7 +756,7 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     api.getStations()
-      .then((list) => { if (!cancelled && list.length) setStations(list); })
+      .then((list) => { if (!cancelled && list.length) setStations(withMapLines(list)); })
       .catch(() => { /* keep fallback */ });
     return () => { cancelled = true; };
   }, []);
