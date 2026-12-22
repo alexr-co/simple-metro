@@ -4,7 +4,7 @@
    on-screen size, so zooming in makes room for more of them.
 
    Greedy: the selected station first, then line ends, then transfer
-   stations, then the rest nearest the selected station first. Each tries the
+   stations, then those with badges, then the rest nearest the selected station first. Each tries the
    spots around its marker in turn and takes the first that overlaps no other
    label or station and crosses no line; the important ones may cross a line
    (the label's halo keeps it readable) rather than go missing, and the
@@ -18,14 +18,26 @@ export interface PlacedLabel {
   x: number; y: number;          // text anchor point, baseline
   anchor: 'start' | 'middle' | 'end';
   text: string;
-  side: [number, number];        // which way the label sits from the station (−1/0/1 each)
+  badges: number;                // how many badges follow the name
 }
 
 export const LABEL_PX = 11;      // on-screen font size
 const CHAR_W = 0.62;             // monospace advance, as a fraction of font size
 const TRACK_PX = 0.6;            // letter spacing
 const GAP_PX = 4;                // between a marker and its label
+const RING_PX = 11;              // the selected station's label also clears the ring around it
+export const BADGE_PX = 13;      // a badge after a name (service alert, elevator out)
+const BADGE_GAP_PX = 4;          // before each badge
 const PAD_PX = 2;                // clearance around labels when testing overlaps
+
+const badgesWidthPx = (n: number) => n * (BADGE_GAP_PX + BADGE_PX);
+
+/** Centre of a label's i-th badge (from 0), which follow its name, at scale k. */
+export function badgeSpot(l: PlacedLabel, i: number, k: number): { x: number; y: number } {
+  const w = l.text.length * (LABEL_PX * 0.6 + TRACK_PX);     // the font's own advance, so the gap is even
+  const end = l.anchor === 'start' ? w : l.anchor === 'end' ? 0 : w / 2;
+  return { x: l.x + (end + badgesWidthPx(i) + BADGE_GAP_PX + BADGE_PX / 2) / k, y: l.y - (LABEL_PX * 0.36) / k };
+}
 
 type Box = [number, number, number, number];   // x0, y0, x1, y1
 const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
@@ -79,14 +91,18 @@ const SIDES: [number, number][] = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [
 
 /** Labels that fit at scale k (screen px per map unit), keeping `selected`
     (a map id) first. With `bounds` (map units: x0, y0, x1, y1), labels also
-    stay inside it: used for the whole-system view, which doesn't move. */
-export function placeLabels(k: number, selected: string, bounds?: Box): PlacedLabel[] {
-  const fs = LABEL_PX / k, gap = GAP_PX / k, pad = PAD_PX / k;
+    stay inside it: used for the whole-system view, which doesn't move.
+    `badges` says how many badges follow a station's name; those stations are
+    named ahead of ordinary ones. */
+export function placeLabels(
+  k: number, selected: string, bounds?: Box, badges: ReadonlyMap<string, number> = new Map(),
+): PlacedLabel[] {
+  const fs = LABEL_PX / k, pad = PAD_PX / k;
   const charW = fs * CHAR_W + TRACK_PX / k;
   const byId = new Map(MARKERS.map((m) => [m.id, m]));
   const sel = byId.get(selected);
   const dist = (m: Marker) => (sel ? Math.hypot(m.x - sel.x, m.y - sel.y) : 0);
-  const rank = (m: Marker) => (m.id === selected ? 0 : NAMES[m.id]?.terminal ? 1 : m.kind === 'ring' ? 2 : 3);
+  const rank = (m: Marker) => (m.id === selected ? 0 : NAMES[m.id]?.terminal ? 1 : m.kind === 'ring' ? 2 : badges.has(m.id) ? 3 : 4);
   const order = [...MARKERS].sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b));
 
   const taken: Box[] = MARKERS.map((m) => {
@@ -98,7 +114,9 @@ export function placeLabels(k: number, selected: string, bounds?: Box): PlacedLa
     const text = NAMES[m.id]?.text;
     if (!text) continue;
     const e = markerExtentPx(m, k) / k;
-    const w = text.length * charW;
+    const n = badges.get(m.id) ?? 0, badgesW = badgesWidthPx(n) / k;
+    const w = text.length * charW + badgesW;
+    const gap = (m.id === selected ? GAP_PX + RING_PX : GAP_PX) / k;
     const self = MARKERS.indexOf(m);
     let fallback: { label: PlacedLabel; box: Box } | null = null;
     let chosen: { label: PlacedLabel; box: Box } | null = null;
@@ -110,7 +128,10 @@ export function placeLabels(k: number, selected: string, bounds?: Box): PlacedLa
       const anchor = sx > 0 ? 'start' : sx < 0 ? 'end' : 'middle';
       const x0 = anchor === 'start' ? ax : anchor === 'end' ? ax - w : ax - w / 2;
       const box: Box = [x0 - pad, midY - fs * 0.5 - pad, x0 + w + pad, midY + fs * 0.5 + pad];
-      const label: PlacedLabel = { id: m.id, x: ax, y: midY + fs * 0.36, anchor, text, side: [sx, sy] };
+      const label: PlacedLabel = {
+        id: m.id, y: midY + fs * 0.36, anchor, text, badges: n,
+        x: anchor === 'start' ? ax : anchor === 'end' ? ax - badgesW : ax - badgesW / 2,
+      };
       const inside = !bounds || (box[0] >= bounds[0] && box[1] >= bounds[1] && box[2] <= bounds[2] && box[3] <= bounds[3]);
       if (inside) first ??= { label, box };
       if (!inside || taken.some((t, i) => i !== self && overlaps(t, box))) continue;
@@ -142,7 +163,7 @@ function stationLabelBox(l: PlacedLabel, k: number, pad: number): Box {
   const fs = LABEL_PX / k, w = l.text.length * (fs * CHAR_W + TRACK_PX / k);
   const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
   const midY = l.y - fs * 0.36;
-  return [x0 - pad, midY - fs / 2 - pad, x0 + w + pad, midY + fs / 2 + pad];
+  return [x0 - pad, midY - fs / 2 - pad, x0 + w + badgesWidthPx(l.badges) / k + pad, midY + fs / 2 + pad];
 }
 
 /** Place names that fit at scale k around the given station labels. Only the

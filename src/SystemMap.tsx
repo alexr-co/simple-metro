@@ -12,7 +12,7 @@ import { ROUTES, MARKERS } from './lib/system-map';
 import {
   DEFAULT_ZOOM, MAX_ZOOM, clampZoom, pointAt, viewAt, zoomAround, type Point,
 } from './lib/map-view';
-import { LABEL_PX, PLACE_PX, placeLabels, placePlaces } from './lib/map-labels';
+import { BADGE_PX, LABEL_PX, PLACE_PX, badgeSpot, placeLabels, placePlaces } from './lib/map-labels';
 import {
   dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
   pitchPx, ringRadiusPx, trainRadiusPx,
@@ -60,13 +60,6 @@ const NEAREST = new Map(MARKERS.map((m) => [m.id,
   Math.min(...MARKERS.filter((o) => o !== m).map((o) => Math.hypot(o.x - m.x, o.y - m.y)))]));
 const HIGHLIGHT_FADE_MS = 300; // keep in step with .mx-ahead in styles.css
 const TAG_EDGE_PX = 8;         // a followed train's tag stays this far inside the map
-
-// Badge corners around a station (alert first, then elevator), away from its label.
-const CORNERS: [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
-function badgeCorners(side: [number, number] | undefined): [number, number][] {
-  if (!side) return CORNERS;
-  return [...CORNERS].sort((a, b) => (a[0] * side[0] + a[1] * side[1]) - (b[0] * side[0] + b[1] * side[1]));
-}
 
 function savedZoom(): number {
   const saved = localStorage.getItem(LS_ZOOM);
@@ -280,6 +273,10 @@ export default function SystemMap({
   // Lines, stations and trains have on-screen sizes; in map units they're px / k.
   const r = trainRadiusPx(k) / k;
   const f = r / TRAIN_R;
+  // Badges after a station's name: a service alert, then an elevator outage.
+  const outageIds = useMemo(() => new Set(outages.map((o) => mapId(o.station))), [outages]);
+  const badges = useMemo(() => new Map([...alertStations, ...outageIds].map((id) =>
+    [id, Number(alertStations.has(id)) + Number(outageIds.has(id))])), [alertStations, outageIds]);
   // Line offsets and labels are recomputed only when the scale changes
   // noticeably (not every frame of a window resize).
   const kq = Math.exp(Math.round(Math.log(k) * 12) / 12);
@@ -290,9 +287,8 @@ export default function SystemMap({
     : null;
   const fitKey = fitBox?.join(',') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fitBox is captured via fitKey
-  const labels = useMemo(() => placeLabels(kq, station, fitBox ?? undefined), [kq, station, fitKey]);
-  const labelSide = new Map(labels.map((lb) => [lb.id, lb.side]));
-  const outageIds = new Set(outages.map((o) => mapId(o.station)));
+  const labels = useMemo(() => placeLabels(kq, station, fitBox ?? undefined, badges), [kq, station, fitKey, badges]);
+  const labelById = new Map(labels.map((lb) => [lb.id, lb]));
   const outageText = (id: string) => outages.filter((o) => mapId(o.station) === id)
     .map((o) => o.location).join('; ');
   const sorted = [...trains].sort((a, b) =>
@@ -325,11 +321,17 @@ export default function SystemMap({
       </g>
     );
   };
-  // How far a badge sits from its station, across and down: just off the
-  // marker, or outside the ring around the selected station.
-  const badgeOffset = (m: (typeof MARKERS)[number]) => {
-    const beside = markerExtentPx(m, k) / k + 6 * f;
-    return m.id === station ? Math.max(beside, ((markerExtentPx(m, k) + 11) / k + 8 * f) * Math.SQRT1_2) : beside;
+  // Where a badge goes: after the station's name. Where there's no room for
+  // the name, above the station: an alert to the right, an outage to the left.
+  const badgeAt = (id: string, kind: 'alert' | 'outage'): string | null => {
+    const lb = labelById.get(id), m = markerById.get(id);
+    if (!m) return null;
+    if (lb) {
+      const { x, y } = badgeSpot(lb, kind === 'outage' && alertStations.has(id) ? 1 : 0, k);
+      return `translate(${x} ${y}) scale(${BADGE_PX / 16 / k})`;
+    }
+    const e = markerExtentPx(m, k) / k + 6 * f;
+    return `translate(${m.x + (kind === 'alert' ? e : -e)} ${m.y - e}) scale(${f})`;
   };
   const selXY = STATION_XY.get(station);
   const markerById = new Map(MARKERS.map((m) => [m.id, m]));
@@ -442,27 +444,21 @@ export default function SystemMap({
                   <text key={lb.id} x={lb.x} y={lb.y} textAnchor={lb.anchor}>{lb.text}</text>
                 ))}
               </g>
-              {/* Service alerts and elevator outages beside their stations. */}
+              {/* Service alerts and elevator outages, after station names. */}
               <g aria-hidden="true">
                 {[...alertStations].map((id) => {
-                  const xy = STATION_XY.get(id); if (!xy) return null;
-                  const m = markerById.get(id); if (!m) return null;
-                  const e = badgeOffset(m);
-                  const [dx, dy] = badgeCorners(labelSide.get(id))[0];
-                  return (
-                    <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
+                  const at = badgeAt(id, 'alert');
+                  return at && (
+                    <g key={'a' + id} transform={at} className="mx-alertmark">
                       <title>{`Service alert: ${nameOf(id)}`}</title>
                       <AlertMark />
                     </g>
                   );
                 })}
                 {[...outageIds].map((id) => {
-                  const xy = STATION_XY.get(id); if (!xy) return null;
-                  const m = markerById.get(id); if (!m) return null;
-                  const e = badgeOffset(m);
-                  const [dx, dy] = badgeCorners(labelSide.get(id))[alertStations.has(id) ? 1 : 0];
-                  return (
-                    <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">
+                  const at = badgeAt(id, 'outage');
+                  return at && (
+                    <g key={'e' + id} transform={at} className="mx-outmark">
                       <title>{`Elevator out at ${nameOf(id)}: ${outageText(id)}`}</title>
                       <OutageMark />
                     </g>

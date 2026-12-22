@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeLabels, placePlaces, LABEL_PX, PLACE_PX } from './map-labels';
+import { placeLabels, placePlaces, badgeSpot, BADGE_PX, LABEL_PX, PLACE_PX } from './map-labels';
 import { MARKERS, NAMES, VIEW } from './system-map';
 import { PLACES } from './system-backdrop';
 
@@ -24,6 +24,25 @@ describe('placeLabels', () => {
         for (let j = i + 1; j < boxes.length; j++) {
           const [a, b] = [boxes[i], boxes[j]];
           expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('leaves room for badges after a name', () => {
+    const badges = new Map([['A01', 2], ['C02', 1], ['D01', 1], ['D02', 1], ['E03', 1]]);
+    for (const width of [2400, 750, 420]) {
+      const k = scale(width), labels = placeLabels(k, 'A01', undefined, badges);
+      const r = BADGE_PX / 2 / k;
+      for (const lb of labels) {
+        expect(lb.badges).toBe(badges.get(lb.id) ?? 0);
+        for (let i = 0; i < lb.badges; i++) {
+          const { x, y } = badgeSpot(lb, i, k);
+          for (const other of labels) {
+            const [x0, y0, x1, y1] = box(other, k);
+            if (other !== lb) expect(x - r < x1 && x0 < x + r && y - r < y1 && y0 < y + r).toBe(false);
+          }
+          for (const m of MARKERS) expect(Math.hypot(m.x - x, m.y - y)).toBeGreaterThan(r);
         }
       }
     }
