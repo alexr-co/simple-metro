@@ -247,6 +247,8 @@ export default function SystemMap({
       el.removeEventListener('gesturechange', onGesture);
     };
   }, [look]);
+  // Clicking a train follows it; a click anywhere else on the map (a station
+  // too) reaches the map itself, which stops following.
   const click = (fn: () => void) => () => { if (!suppressClick.current) fn(); };
   const keyActivate = (fn: () => void) => (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
@@ -364,6 +366,7 @@ export default function SystemMap({
         {size.w > 0 && (
           <svg width="100%" height="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
+               onClick={click(() => onSelect(null))}
                role="group" aria-label={`Map of Metro lines centred on ${nameOf(station)}`}>
             <g className="mx-view" style={{
               transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
@@ -462,7 +465,7 @@ export default function SystemMap({
                     <g key={v.id} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
                        role="button" tabIndex={0} aria-pressed={isSel}
                        aria-label={`${ln.name} line train to ${dest}, ${where.toLowerCase()}`}
-                       onClick={click(toggle)} onKeyDown={keyActivate(toggle)}
+                       onClick={(e) => { e.stopPropagation(); click(toggle)(); }} onKeyDown={keyActivate(toggle)}
                        onPointerEnter={(e) => { if (e.pointerType === 'mouse') onHover(v.id); }}
                        onPointerLeave={() => onHover(null)}
                        onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) onHover(v.id); }} onBlur={() => onHover(null)}>

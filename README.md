@@ -15,7 +15,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
   the iPhone Duo in landscape), a **live train map** beside the arrivals: a real-proportion map of
   the whole system with every train in service, centred on the selected station.
   - Click a station to see its arrivals. Hovering an arrival highlights its train, and
-    clicking either one follows the train and fades the other lines.
+    clicking either one follows the train and fades the other lines. Clicking anywhere else
+    on the map stops following.
   - Trains stopped mid-route for 2+ minutes show as held.
   - Stations named in service alerts, and stations with an elevator out, get a badge.
   - Zoom from the whole system down to a few stations with the buttons, by scrolling, or by
