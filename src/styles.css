@@ -697,8 +697,12 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
    dims, and the other lines dim more. */
 .mx-stage .mx-lines.focus polyline { opacity: 0.2; }
 .mx-stage .mx-lines.focus polyline.on { opacity: 0.4; }
-.mx-stage .mx-lines.focus polyline.ahead { opacity: 1; }
-.mx-stage .mx-lines.focus polyline.ahead.glow { opacity: 0.35; }
+.mx-stage .mx-lines .mx-ahead polyline { opacity: 1; }
+.mx-stage .mx-lines .mx-ahead .glow { opacity: 0.35; }
+/* It fades in and out as a whole, in time with the lines under it. */
+.mx-ahead { transition: opacity 0.3s; }
+.mx-ahead.out { opacity: 0; }
+@starting-style { .mx-ahead { opacity: 0; } }
 .mx-stations rect, .mx-stations circle { fill: var(--stage); stroke: var(--ink); }
 .mx-labels text {
   fill: var(--ink); font-family: var(--mono); font-weight: 600; text-transform: uppercase;
@@ -763,7 +767,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-maplegend .k-held { background: var(--stage); border: 3px solid #C8102E; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mx-view, .mx-mtrain, .mx-tagpos, .mx-lines polyline { transition: none; }
+  .mx-view, .mx-mtrain, .mx-tagpos, .mx-ahead, .mx-lines polyline { transition: none; }
   .mx-selst .pulse, .mx-mtrain .dot.held { animation: none; }
 }
 
