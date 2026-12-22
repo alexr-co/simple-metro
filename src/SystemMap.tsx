@@ -22,6 +22,7 @@ import { useNowSecond } from './lib/now';
 
 export interface MapTrain {
   p: Placed;
+  jumps: number;             // goes up when it's suddenly elsewhere: it fades in there
   heldMin: number | null;    // minutes stopped at a station mid-route, once that's long enough to call it held
   eta: string | null;        // "4 MIN" / "ARR" / "BRD" at the selected station, if it's on the board
 }
@@ -76,10 +77,11 @@ function AgeChip({ updatedAt }: { updatedAt: number }) {
 }
 
 export default function SystemMap({
-  trains, station, nameOf, onPickStation, alertStations, outages, status, hasData, updatedAt,
+  trains, batch, station, nameOf, onPickStation, alertStations, outages, status, hasData, updatedAt,
   hovered, selected, onHover, onSelect, dark,
 }: {
   trains: MapTrain[];
+  batch: number;                         // when this changes, trains fade in rather than glide
   station: string;                       // map id of the selected station
   nameOf: (id: string) => string;
   onPickStation: (id: string) => void;
@@ -313,7 +315,7 @@ export default function SystemMap({
       : Math.max(TAG_EDGE_PX - screenX, Math.min(-tagW / 2, size.w - TAG_EDGE_PX - tagW - screenX));
     const tagY = fitsRight || fitsLeft ? 0 : r * 2.6 * k + 29;
     return (
-      <g key={v.id} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
+      <g key={`${batch} ${v.id} ${t.jumps}`} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
         <g transform={`scale(${1 / k}) translate(${tagX} ${tagY})`} className="mx-tag">
           <rect y={-21} width={tagW} height={42} rx={8} />
           <text x={11} y={-4}>{line1.toUpperCase()}</text>
@@ -493,7 +495,7 @@ export default function SystemMap({
                   </circle>
                 ))}
               </g>
-              <g className={stale ? 'mx-trains stale' : 'mx-trains'}>
+              <g key={batch} className={stale ? 'mx-trains stale' : 'mx-trains'}>
                 {sorted.map((t) => {
                   const { v, x, y, angle } = t.p;
                   const isSel = v.id === selected, isHov = v.id === hovered;
@@ -505,7 +507,7 @@ export default function SystemMap({
                   const dim = focusLine && v.line !== focusLine;
                   const toggle = () => onSelect(isSel ? null : v.id);
                   return (
-                    <g key={v.id} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
+                    <g key={`${v.id} ${t.jumps}`} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
                        role="button" tabIndex={0} aria-pressed={isSel}
                        aria-label={`${ln.name} line train to ${dest}, ${where.toLowerCase()}`}
                        onClick={(e) => { e.stopPropagation(); click(toggle)(); }} onKeyDown={keyActivate(toggle)}
@@ -529,7 +531,7 @@ export default function SystemMap({
             </g>
           </svg>
         )}
-        {chip && <div className="mx-mapchip">{chip}</div>}
+        {chip && <div className={'mx-mapchip' + (hasData ? '' : ' loading')}>{chip}</div>}
         {closed && (
           <div className="mx-mapclosed">
             <div className="t">No trains running right now</div>

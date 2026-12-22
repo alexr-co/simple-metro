@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, withMapLines, STATION_XY,
+  mapId, placeVehicle, stopsBefore, whereText, matchRows, incidentStations, isTerminal, trackAhead, withMapLines, jumped, STATION_XY,
 } from './train-position';
 import { LATLON, PROJ, ROUTES } from './system-map';
 import { STATIONS, type Station, type Train, type Vehicle } from './metro-data';
@@ -119,6 +119,14 @@ describe('matchRows', () => {
   it('doesn\'t pair a train going somewhere else', () => {
     const shortTurn = placeVehicle(veh({ id: 's', stop: 'A01', dest: 'B35' }))!;
     expect(matchRows([train({})], [shortTurn]).size).toBe(0);
+  });
+});
+
+describe('jumped', () => {
+  const at = (id: string, stop: string) => placeVehicle(veh({ id, stop, at: true }))!;
+  it('picks out trains that moved too far to have driven there', () => {
+    // Metro Center to Gallery Place is a real move; Shady Grove is not.
+    expect(jumped([at('a', 'A01'), at('b', 'A01')], [at('a', 'B01'), at('b', 'A15'), at('new', 'A15')])).toEqual(['b']);
   });
 });
 
