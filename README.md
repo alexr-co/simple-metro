@@ -12,7 +12,7 @@ A fast, real-time arrivals board for the Washington DC Metro.
 - Landmarks in the same search: "white house" lists up to three stations within about a
   10-minute walk, or the closest one if none is that near. The places are a built-in list
   (`src/lib/landmarks.ts`), so searches stay on the device. Walking times are estimates from
-  the straight-line distance. When landmarks are listed, they have a pin and stations an M.
+  the straight-line distance. Stations have an M and their line colors, landmarks a pin.
 - A per-station **Info tab**: whether the station is open now, first/last trains today,
   street address with a maps link, live elevator/escalator outages, and service alerts. The tab
   shows how many alerts there are.

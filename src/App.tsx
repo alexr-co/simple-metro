@@ -201,7 +201,7 @@ function LineTile({ code, size = 22 }: { code: LineCode | null; size?: number })
   );
 }
 
-// In search results with landmarks in them: which is which.
+// In the station list: what's a station and what's a landmark.
 const StationMark = () => <span className="mx-stationmark" aria-hidden="true">M</span>;
 const PlaceMark = () => (
   <svg className="mx-placemark" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -467,14 +467,18 @@ function StationPicker({
   // What Enter picks: the first station on the list.
   const top = found.placesFirst ? places[0].walks[0]?.station : found.stations[0] ?? places[0]?.walks[0]?.station;
   const pick = (s: Station) => { onChange(s.name); close(); };
-  const stationRows = found.stations.map((s) => (
-    <button key={s.codes.join('-')} type="button" role="option"
-            aria-selected={s.name === value}
-            className={'mx-selectopt' + (s.name === value ? ' active' : '')}
+  // Every station looks the same, with its walk added under a landmark.
+  const row = (s: Station, walkMin?: number) => (
+    <button key={s.codes.join('-')} type="button" role="option" aria-selected={s.name === value}
+            className={'mx-selectopt' + (walkMin != null ? ' near' : s.name === value ? ' active' : '')}
             onClick={() => pick(s)}>
-      {places.length > 0 && <StationMark />}{s.name}
+      <StationMark />
+      <span className="name">{s.name}</span>
+      <span className="tiles">{s.lines.map((l) => <LineTile key={l} code={l} size={16} />)}</span>
+      {walkMin != null && <span className="walk" title="Estimated walk">~{walkMin} min walk</span>}
     </button>
-  ));
+  );
+  const stationRows = found.stations.map((s) => row(s));
   const placeRows = places.map(({ place, walks }) => (
     <div key={place.name} role="group" aria-label={`Stations near ${place.name}`} className="mx-place">
       <div className="mx-placehead">
@@ -482,15 +486,7 @@ function StationPicker({
         <span className="name">{place.name}</span>
         <span>{walks.length > 0 && walks[0].min > MAX_WALK_MIN ? 'Closest station' : 'Nearby'}</span>
       </div>
-      {walks.map(({ station: s, min }) => (
-        <button key={s.codes.join('-')} type="button" role="option" aria-selected={s.name === value}
-                className="mx-selectopt near" onClick={() => pick(s)}>
-          <StationMark />
-          <span className="name">{s.name}</span>
-          <span className="tiles">{s.lines.map((l) => <LineTile key={l} code={l} size={16} />)}</span>
-          <span className="walk" title="Estimated walk">~{min} min walk</span>
-        </button>
-      ))}
+      {walks.map(({ station, min }) => row(station, min))}
     </div>
   ));
 
