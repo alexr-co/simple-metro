@@ -94,7 +94,9 @@ export default function SystemMap({
   onSelect: (id: string | null) => void;
   dark: boolean;
 }) {
-  // Stage size, for the zoom scale. While the window is being resized the
+  // Stage size, for the zoom scale. The header above the map can change height
+  // when another station is picked; the map glides through that. While the
+  // window is being resized, though, the
   // view follows the size directly: gliding there (the transition used for
   // zooming and switching stations) would restart every frame and wobble.
   const stageRef = useRef<HTMLDivElement>(null);
@@ -104,8 +106,12 @@ export default function SystemMap({
     const el = stageRef.current;
     if (!el) return;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let win = '';
     const ro = new ResizeObserver(([e]) => {
       setSize({ w: e.contentRect.width, h: e.contentRect.height });
+      const now = `${window.innerWidth}x${window.innerHeight}`;
+      if (now === win) return;
+      win = now;
       setResizing(true);
       clearTimeout(settle);
       settle = setTimeout(() => setResizing(false), RESIZE_SETTLE_MS);
@@ -390,12 +396,13 @@ export default function SystemMap({
       <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '') + (wheeling ? ' wheeling' : '') + (resizing ? ' resizing' : '')}
            ref={stageRef}>
         {size.w > 0 && (
-          <svg width="100%" height="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
+          <svg width="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
                onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
                onClick={click(() => onSelect(null))}
                role="group" aria-label={`Map of Metro lines centred on ${nameOf(station)}`}>
             <g className="mx-view" style={{
-              transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
+              // Measured up from the bottom, which stays put when the header changes height.
+              transform: `translate(${size.w / 2}px, calc(100lvh - ${size.h / 2}px)) scale(${k}) translate(${-cx}px, ${-cy}px)`,
             }}>
               <g className={`mx-backdrop ${detail}`} aria-hidden="true">
                 {bd && <>

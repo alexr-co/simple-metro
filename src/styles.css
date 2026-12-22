@@ -675,7 +675,9 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   touch-action: none; user-select: none; cursor: grab;
 }
 .mx-stage.dragging { cursor: grabbing; }
-.mx-stage svg { position: absolute; inset: 0; display: block; }
+/* As tall as the window and pinned to the bottom, so a change in the map's
+   height only covers or uncovers the top of it. */
+.mx-stage svg { position: absolute; left: 0; bottom: 0; height: 100lvh; display: block; }
 .mx-view { transition: transform 0.45s ease; }
 .mx-stage.dragging .mx-view, .mx-stage.wheeling .mx-view, .mx-stage.resizing .mx-view { transition: none; }
 
