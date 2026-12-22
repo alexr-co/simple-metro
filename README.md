@@ -9,6 +9,10 @@ A fast, real-time arrivals board for the Washington DC Metro.
   incidents and the full station list.
 - Station search that forgives typos ("roslyn") and knows other names: airport codes, former
   names and universities (`src/lib/station-search.ts`).
+- Landmarks in the same search: "white house" lists up to three stations within about a
+  10-minute walk, or the closest one if none is that near. The places are a built-in list
+  (`src/lib/landmarks.ts`), so searches stay on the device. Walking times are estimates from
+  the straight-line distance.
 - A per-station **Info tab**: whether the station is open now, first/last trains today,
   street address with a maps link, live elevator/escalator outages, and service alerts. The tab
   shows how many alerts there are.
@@ -193,7 +197,7 @@ written outside the project.
 |---|---|
 | `npm run dev` | App + API with hot reload |
 | `npm run lint` | ESLint |
-| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement, map zoom, station search |
+| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement, map zoom, station and landmark search |
 | `npm run build` | Typechecks the app and the Worker, then builds both into `dist/` |
 | `npm run check` | All of the above, as CI runs them |
 | `npm run preview` | Builds and serves the production output locally. It doesn't load `.dev.vars`, so API data calls fail; use it to check the built site and its headers. |

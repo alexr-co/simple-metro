@@ -394,6 +394,16 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   /* No grey flash when tapping a row to scroll on touch devices. */
   -webkit-tap-highlight-color: transparent;
 }
+/* A landmark in the search results, with the stations to walk from. */
+.mx-placehead {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 13px 14px 5px; font-family: var(--mono); font-size: 11px; color: var(--muted);
+}
+.mx-placehead .name { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink); }
+.mx-selectopt.near { display: flex; align-items: center; gap: 8px; padding-left: 24px; }
+.mx-selectopt.near .name { min-width: 0; }
+.mx-selectopt.near .tiles { display: flex; gap: 3px; flex-shrink: 0; }
+.mx-selectopt.near .walk { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
 /* Hover only on real pointers. On touch, iOS keeps :hover stuck on the tapped
    row until you tap elsewhere, so it would look highlighted (like a second
    selection) next to the actually-selected .active row. */

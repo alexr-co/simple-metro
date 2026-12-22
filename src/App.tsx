@@ -8,7 +8,8 @@ import {
 } from './lib/metro-data';
 import * as api from './lib/metro-api';
 import { parseStationSlug, stationFromSlug, stationPath } from './lib/urls';
-import { searchStations } from './lib/station-search';
+import { search } from './lib/station-search';
+import { MAX_WALK_MIN, stationsNear } from './lib/landmarks';
 import { useNowSecond } from './lib/now';
 import {
   placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
@@ -453,7 +454,35 @@ function StationPicker({
     return () => menu.removeEventListener('scroll', onScroll);
   }, [open]);
 
-  const filtered = searchStations(query, stations);
+  const found = search(query, stations);
+  const places = found.places.map((place) => ({ place, walks: stationsNear(place, stations) }));
+  // What Enter picks: the first station on the list.
+  const top = found.placesFirst ? places[0].walks[0]?.station : found.stations[0] ?? places[0]?.walks[0]?.station;
+  const pick = (s: Station) => { onChange(s.name); close(); };
+  const stationRows = found.stations.map((s) => (
+    <button key={s.codes.join('-')} type="button" role="option"
+            aria-selected={s.name === value}
+            className={'mx-selectopt' + (s.name === value ? ' active' : '')}
+            onClick={() => pick(s)}>
+      {s.name}
+    </button>
+  ));
+  const placeRows = places.map(({ place, walks }) => (
+    <div key={place.name} role="group" aria-label={`Stations near ${place.name}`} className="mx-place">
+      <div className="mx-placehead">
+        <span className="name">{place.name}</span>
+        <span>{walks.length > 0 && walks[0].min > MAX_WALK_MIN ? 'Closest station' : 'Nearby'}</span>
+      </div>
+      {walks.map(({ station: s, min }) => (
+        <button key={s.codes.join('-')} type="button" role="option" aria-selected={s.name === value}
+                className="mx-selectopt near" onClick={() => pick(s)}>
+          <span className="name">{s.name}</span>
+          <span className="tiles">{s.lines.map((l) => <LineTile key={l} code={l} size={16} />)}</span>
+          <span className="walk" title="Estimated walk">~{min} min walk</span>
+        </button>
+      ))}
+    </div>
+  ));
 
   return (
     <div ref={wrapRef} className={'mx-selectwrap' + (open ? ' open' : '')}>
@@ -490,16 +519,13 @@ function StationPicker({
               ref={inputRef}
               type="text"
               className="mx-search"
-              placeholder="Search stations…"
+              placeholder="Station or landmark…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && filtered.length > 0) {
-                  onChange(filtered[0].name);
-                  close();
-                }
+                if (e.key === 'Enter' && top) pick(top);
               }}
-              aria-label="Search stations"
+              aria-label="Search stations and landmarks"
             />
             {/* Dismiss control for the mobile full-screen overlay (hidden on
                 desktop, which closes via outside-click / Escape). */}
@@ -508,16 +534,9 @@ function StationPicker({
               Done
             </button>
           </div>
-          {filtered.length === 0
-            ? <div className="mx-nomatch">No stations match “{query}”</div>
-            : filtered.map((s) => (
-                <button key={s.codes.join('-')} type="button" role="option"
-                        aria-selected={s.name === value}
-                        className={'mx-selectopt' + (s.name === value ? ' active' : '')}
-                        onClick={() => { onChange(s.name); close(); }}>
-                  {s.name}
-                </button>
-              ))}
+          {found.stations.length + places.length === 0
+            ? <div className="mx-nomatch">No stations or landmarks match “{query}”</div>
+            : found.placesFirst ? <>{placeRows}{stationRows}</> : <>{stationRows}{placeRows}</>}
         </div>
       )}
     </div>
