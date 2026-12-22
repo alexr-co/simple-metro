@@ -306,6 +306,12 @@ export default function SystemMap({
       </g>
     );
   };
+  // How far a badge sits from its station, across and down: just off the
+  // marker, or outside the ring around the selected station.
+  const badgeOffset = (m: (typeof MARKERS)[number]) => {
+    const beside = markerExtentPx(m, k) / k + 6 * f;
+    return m.id === station ? Math.max(beside, ((markerExtentPx(m, k) + 11) / k + 8 * f) * Math.SQRT1_2) : beside;
+  };
   const selXY = STATION_XY.get(station);
   const markerById = new Map(MARKERS.map((m) => [m.id, m]));
   const selMarker = markerById.get(station);
@@ -410,7 +416,7 @@ export default function SystemMap({
                 {[...alertStations].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const m = markerById.get(id); if (!m) return null;
-                  const e = markerExtentPx(m, k) / k + 6 * f;
+                  const e = badgeOffset(m);
                   const [dx, dy] = badgeCorners(labelSide.get(id))[0];
                   return (
                     <g key={'a' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-alertmark">
@@ -422,7 +428,7 @@ export default function SystemMap({
                 {[...outageIds].map((id) => {
                   const xy = STATION_XY.get(id); if (!xy) return null;
                   const m = markerById.get(id); if (!m) return null;
-                  const e = markerExtentPx(m, k) / k + 6 * f;
+                  const e = badgeOffset(m);
                   const [dx, dy] = badgeCorners(labelSide.get(id))[alertStations.has(id) ? 1 : 0];
                   return (
                     <g key={'e' + id} transform={`translate(${xy.x + dx * e} ${xy.y + dy * e}) scale(${f})`} className="mx-outmark">

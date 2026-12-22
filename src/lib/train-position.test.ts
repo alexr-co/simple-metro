@@ -123,6 +123,27 @@ describe('incidentStations', () => {
     expect([...ids]).toEqual(['C08']);
   });
 
+  it('includes the stations along a stretch with a problem', () => {
+    const ids = incidentStations([{ lines: ['BL', 'OR', 'SV'], type: 'Alert',
+      text: 'Orange and Silver Line trains are single tracking between McPherson Square & Smithsonian due to major construction.' }], STATIONS);
+    expect([...ids].sort()).toEqual(['A01', 'C02', 'D01', 'D02']);
+  });
+
+  it.each([
+    ['built-in', STATIONS],
+    ['live', STATIONS.map((s) => ({ ...s, name: s.name.replace(/–/g, '-') }))],
+  ])('reads spelled-out station names (%s list)', (_, stations) => {
+    const ids = incidentStations([{ lines: ['GR', 'YL'], type: 'Alert',
+      text: 'Green Line trains are single tracking between Georgia Avenue & U Street due to major construction.' }], stations);
+    expect([...ids].sort()).toEqual(['E03', 'E04', 'E05']);
+  });
+
+  it('marks only the ends of a service pattern, even next to a problem', () => {
+    const ids = incidentStations([{ lines: ['SV'], type: 'Alert',
+      text: 'No Blue Line service today. Between 3 pm and 4:30 pm, some Silver Line trains will operate between Ashburn and Foggy Bottom only due to Winter Construction.' }], STATIONS);
+    expect([...ids].sort()).toEqual(['C04', 'N12']);
+  });
+
   it('ignores stations not on the alert\'s lines', () => {
     expect(incidentStations([{ lines: ['GR'], type: 'Alert', text: 'Delays near Metro Center.' }], STATIONS).size).toBe(0);
   });

@@ -128,9 +128,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em;
   text-transform: uppercase; color: var(--muted); white-space: nowrap;
 }
-/* Fixed slot equal to the alert triangle's width (13px) so the status label
-   lines up with the "SERVICE ALERT" label below it. The dot is centered in the
-   slot so its center sits on the same vertical line as the (wider) triangle. */
+/* A slot a little wider than the dot, which leaves room for its pulse. */
 .mx-doticon { display: inline-flex; align-items: center; justify-content: center; width: 13px; flex-shrink: 0; }
 .mx-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
 .mx-dot.live { background: var(--good); animation: mxpulse 2s ease-out infinite; }
@@ -162,7 +160,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-board { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; transition: opacity 120ms ease-out; }
 /* Switching stations: the previous board dims while the new one loads. The
    delay means a quick load swaps straight over without dimming at all. */
-.mx-board.switching, .mx-alertbox.switching { opacity: 0.4; pointer-events: none; transition: opacity 200ms ease-out 150ms; }
+.mx-board.switching { opacity: 0.4; pointer-events: none; transition: opacity 200ms ease-out 150ms; }
 .mx-plat-block { border-top: 1.5px solid var(--rule-strong); }
 
 /* Scrollbars for the two internal scrollers. Windows draws chunky grey
@@ -197,13 +195,13 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 }
 
 /* Incoming board content fades in so a station switch reads as a transition
-   instead of a pop. Runs only when the element mounts (fresh station / tab /
-   alert box); the 10s data refresh reuses the same DOM, so no re-flash. */
+   instead of a pop. Runs only when the element mounts (fresh station /
+   tab); the 10s data refresh reuses the same DOM, so no re-flash. */
 @keyframes mx-fadein {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-.mx-plat-block, .mx-info, .mx-loading, .mx-noarrivals, .mx-alertbox {
+.mx-plat-block, .mx-info, .mx-loading, .mx-noarrivals {
   animation: mx-fadein 140ms ease-out;
 }
 
@@ -280,28 +278,6 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
    secondary line explaining we're retrying. */
 .mx-loaderror .mx-noarrivals-title { color: var(--bad); }
 .mx-loaderror-sub { font-size: 13px; line-height: 1.45; color: var(--muted); }
-
-/* ── service alerts ── */
-.mx-alertbox { margin-top: 11px; }
-.mx-alerttoggle {
-  display: flex; align-items: center; gap: 7px; width: 100%;
-  background: transparent; border: none; padding: 0; cursor: pointer;
-  font-family: var(--mono); font-weight: 600; font-size: 11px;
-  text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
-}
-.mx-alerttoggle:hover { color: var(--ink); }
-.mx-tri { flex-shrink: 0; }
-/* Not flex:1 — keeping it content-width lets the chevron sit just right of the
-   text instead of being pushed to the far edge. The button is still full width
-   (a big tap target); the empty space to the right is simply unused. */
-.mx-alertcount { text-align: left; }
-.mx-alertchev { color: var(--muted); transition: transform 0.2s; flex-shrink: 0; }
-.mx-alertbox.open .mx-alertchev { transform: rotate(180deg); }
-.mx-alertlist {
-  display: flex; flex-direction: column; gap: 9px;
-  margin-top: 10px; padding-left: 20px;
-}
-.mx-alerttext { font-size: 12px; line-height: 1.42; color: var(--ink); opacity: 0.74; }
 
 /* ── picker ── */
 .mx-picker {
@@ -491,10 +467,12 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
     background: color-mix(in srgb, var(--ink) 3%, transparent);
   }
 }
-.mx-tabbadge {
-  display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--warn); margin-left: 6px; vertical-align: 1px;
+/* The alert triangle and how many there are, beside "Info". */
+.mx-tabalerts {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; vertical-align: -2px;
+  color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1;
 }
+.mx-tri { flex-shrink: 0; }
 /* The tab bar's bottom rule is the divider; drop the board's first top rule so
    they don't stack into a double line. */
 .mx-board > .mx-plat-block:first-child { border-top: none; }
@@ -569,7 +547,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-eles-detail { font-size: 13.5px; line-height: 1.4; min-width: 0; }
 .mx-eles-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
-/* service alerts mirror */
+/* service alerts */
 .mx-info-alert {
   font-size: 13px; line-height: 1.45; color: var(--ink); opacity: 0.82;
   padding: 8px 0; border-bottom: 1px solid var(--rule);
@@ -581,8 +559,8 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 /* The theme and map buttons in the arrivals pane's top-right corner. The map
    button fills in while the map is showing. */
 .mx-station { position: relative; }
-/* Room on the right for the two buttons. The header grows when a name wraps
-   or alerts show, and everything below moves down to make room. */
+/* Room on the right for the two buttons. The header grows when a name wraps,
+   and everything below moves down to make room. */
 .mx-stationhead { padding-right: 88px; }
 .mx-panebtns {
   position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));

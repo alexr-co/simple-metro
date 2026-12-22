@@ -191,28 +191,58 @@ const INCIDENT_ALIASES: Record<string, string[]> = {
   C10: ['national airport', 'reagan'], N10: ['dulles'], B01: ['gallery place', 'chinatown'],
   E01: ['mt vernon', 'mount vernon'], D03: ["l'enfant", 'lenfant'],
 };
-const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—\-/]/g, ' ').replace(/\s+/g, ' ');
+// Alerts spell out words that station names shorten ("Georgia Avenue").
+const SHORT: Record<string, string> = {
+  avenue: 'ave', street: 'st', square: 'sq', center: 'ctr', road: 'rd', heights: 'hgts', mount: 'mt',
+};
+const norm = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[–—\-/]/g, ' ').replace(/\s+/g, ' ')
+  .replace(/\b(?:avenue|street|square|center|road|heights|mount)\b/g, (w) => SHORT[w]);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Map ids of stations named in service alerts, limited to each alert's lines. */
+// Problems that affect every station from one to the other, unlike "trains
+// operate between Ashburn & Downtown Largo".
+const STRETCH = /single track|no (?:\w+ ){0,3}service|shuttle|buses|suspended|closed|closure|delays/;
+const SERVICE_PATTERN = /\b(?:operat\w*|run|running)(?: only)? $/;
+
+/** The stations from a to b along one of the lines, both included. */
+function stretch(a: string, b: string, lines: LineCode[]): string[] {
+  for (const r of ROUTES) {
+    if (!lines.includes(r.line)) continue;
+    const ids = r.stations.map(mapId), i = ids.indexOf(a), j = ids.indexOf(b);
+    if (i >= 0 && j >= 0) return ids.slice(Math.min(i, j), Math.max(i, j) + 1);
+  }
+  return [];
+}
+
+/** Map ids of the stations service alerts are about, limited to each alert's
+    lines: the ones they name, and the ones along a stretch of track with a
+    problem ("single tracking between X & Y"). */
 export function incidentStations(incidents: Incident[], stations: Station[]): Set<string> {
   const out = new Set<string>();
   for (const inc of incidents) {
     const text = norm(inc.text);
-    const hits: { id: string; from: number; to: number }[] = [];
+    const found: { id: string; from: number; to: number }[] = [];
     for (const st of stations) {
       if (!st.lines.some((l) => inc.lines.includes(l))) continue;
       const id = mapId(st.codes[0]);
-      const first = st.name.split(/[–/]/)[0].trim();
-      const names = new Set([norm(st.name), ...(first.length >= 5 ? [norm(first)] : []), ...(INCIDENT_ALIASES[id] ?? [])]);
+      const first = st.name.split(/[–/-]/)[0].trim();   // the live list uses plain hyphens
+      const names = new Set([norm(st.name), ...(first.length >= 5 ? [norm(first)] : []), ...(INCIDENT_ALIASES[id] ?? []).map(norm)]);
       for (const n of names) {
-        const m = new RegExp(`\\b${escapeRe(n)}\\b`).exec(text);
-        if (m) hits.push({ id, from: m.index, to: m.index + n.length });
+        for (const m of text.matchAll(new RegExp(`\\b${escapeRe(n)}\\b`, 'g'))) found.push({ id, from: m.index, to: m.index + n.length });
       }
     }
     // "Pentagon" inside "Pentagon City" isn't a mention of Pentagon.
-    for (const h of hits) {
-      if (!hits.some((o) => o.id !== h.id && o.from <= h.from && o.to >= h.to && o.to - o.from > h.to - h.from)) out.add(h.id);
+    const hits = found.filter((h) =>
+      !found.some((o) => o.from <= h.from && o.to >= h.to && o.to - o.from > h.to - h.from));
+    for (const h of hits) out.add(h.id);
+
+    for (const m of text.matchAll(/\bbetween /g)) {
+      const a = hits.find((h) => h.from === m.index + m[0].length);
+      const b = a && hits.find((h) => h.from > a.to && /^ (?:stations? )?(?:&|and) $/.test(text.slice(a.to, h.from)));
+      if (!a || !b || SERVICE_PATTERN.test(text.slice(0, m.index))) continue;
+      const end = text.indexOf('. ', b.to);
+      const sentence = text.slice(text.lastIndexOf('. ', m.index) + 1, end < 0 ? undefined : end);
+      if (STRETCH.test(sentence)) for (const id of stretch(a.id, b.id, inc.lines)) out.add(id);
     }
   }
   return out;
