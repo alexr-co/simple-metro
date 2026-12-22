@@ -394,10 +394,10 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   /* No grey flash when tapping a row to scroll on touch devices. */
   -webkit-tap-highlight-color: transparent;
 }
-/* When landmarks are listed, they get a pin and stations an M. */
+/* Stations get an M, kept quiet since it's on every row; landmarks a pin. */
 .mx-stationmark {
   flex-shrink: 0; width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center;
-  background: var(--ink); color: var(--card); font-size: 12px; font-weight: 800; line-height: 1;
+  border: 1px solid var(--rule); color: var(--muted); font-size: 11px; font-weight: 700; line-height: 1;
 }
 .mx-placemark { flex-shrink: 0; color: var(--alert); }
 /* A landmark in the search results, with the stations to walk from. */
@@ -406,10 +406,10 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   padding: 13px 14px 5px; font-family: var(--mono); font-size: 11px; color: var(--muted);
 }
 .mx-placehead .name { flex: 1; min-width: 0; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink); }
-.mx-selectopt.near { gap: 8px; padding-left: 42px; }   /* in line with the landmark's name */
-.mx-selectopt.near .name { min-width: 0; }
-.mx-selectopt.near .tiles { display: flex; gap: 3px; flex-shrink: 0; }
-.mx-selectopt.near .walk { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
+.mx-selectopt.near { padding-left: 42px; }   /* in line with the landmark's name */
+.mx-selectopt .name { min-width: 0; }
+.mx-selectopt .tiles { display: flex; gap: 3px; flex-shrink: 0; }
+.mx-selectopt .walk { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--muted); }
 /* Hover only on real pointers. On touch, iOS keeps :hover stuck on the tapped
    row until you tap elsewhere, so it would look highlighted (like a second
    selection) next to the actually-selected .active row. */
