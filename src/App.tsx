@@ -531,7 +531,11 @@ function StationPicker({
               className="mx-search"
               placeholder="Station or landmark…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                // The list opens scrolled to the current station; results start at the top.
+                menuRef.current?.scrollTo(0, 0);
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && top) pick(top);
               }}
