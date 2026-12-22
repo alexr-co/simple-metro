@@ -21,7 +21,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
   - Zoom from the whole system down to a few stations with the buttons, by scrolling, or by
     pinching. The zoom level is remembered.
   - The map button hides it: the map slides away and the arrivals move to the centre.
-- On smaller screens, the map button switches between the arrivals and the map. The map
+- On smaller screens, the map button switches between the arrivals and the map, and its
+  icon turns into a train while the map is showing. The map
   slides in from the right as the arrivals slide out; the station and the picker stay put.
   Drag with one finger, pinch with two, and tap a station or a train.
 - Light and dark themes that follow the device, with a sun/moon button to pick one.

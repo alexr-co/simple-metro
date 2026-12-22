@@ -587,6 +587,9 @@ function MoonIcon() {
 function MapIcon() {
   return <svg {...ICON}><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z" /><path d="M9 4v14M15 6v14" /></svg>;
 }
+function TrainIcon() {
+  return <svg {...ICON}><rect x="5" y="3" width="14" height="14" rx="3" /><path d="M5 11h14M12 3v8M9 14h.01M15 14h.01M8 17l-2 4M16 17l2 4" /></svg>;
+}
 
 // ── main app ──────────────────────────────────────────────────
 export default function App() {
@@ -1019,11 +1022,20 @@ export default function App() {
                   title={dark ? 'Switch to light' : 'Switch to dark'}>
             <span className="mx-themeicon" key={dark ? 'moon' : 'sun'}>{dark ? <MoonIcon /> : <SunIcon />}</span>
           </button>
-          <button type="button" className="mx-panebtn" aria-pressed={mapOn} aria-label="Map"
-                  onClick={wide ? () => toggleMap(!showMap) : togglePhoneMap}
-                  title={!mapOn ? 'Show the map' : wide ? 'Hide the map' : 'Show the arrivals'}>
-            <MapIcon />
-          </button>
+          {/* Beside the arrivals the map is on or off. On a small screen the button
+              switches views, so its icon shows the one it goes to. */}
+          {wide ? (
+            <button type="button" className="mx-panebtn" aria-pressed={showMap} aria-label="Map"
+                    onClick={() => toggleMap(!showMap)} title={showMap ? 'Hide the map' : 'Show the map'}>
+              <MapIcon />
+            </button>
+          ) : (
+            <button type="button" className="mx-panebtn" onClick={togglePhoneMap}
+                    aria-label={phoneMap ? 'Show the arrivals' : 'Show the map'}
+                    title={phoneMap ? 'Show the arrivals' : 'Show the map'}>
+              <span className={'mx-viewicon' + (phoneMap ? ' onmap' : '')}><MapIcon /><TrainIcon /></span>
+            </button>
+          )}
         </div>
         <div className="mx-stationhead">
           <h1 className="mx-stationName">{station ? station.name : '—'}</h1>{' '}
