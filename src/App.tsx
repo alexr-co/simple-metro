@@ -1156,22 +1156,11 @@ export default function App() {
                 </div>
               )}
               {/* Empty-state: all platforms returned no trains. Could be a closure,
-                  end of service hours, or a transient hiccup. If incidents apply to
-                  this station's lines, render their text inline so the user sees
-                  the explanation without tapping. */}
+                  end of service hours, or a transient hiccup. Service alerts
+                  stay in the Info tab, whose badge says how many there are. */}
               {(status === 'live' || status === 'reconnecting') && groupKeys.length === 0 && (
                 <div className="mx-noarrivals">
                   <div className="mx-noarrivals-title">No arrivals at this station</div>
-                  {incidents.length > 0 && (
-                    <div className="mx-noarrivals-alerts">
-                      {incidents.slice(0, 4).map((inc, i) => (
-                        <div className="mx-noarrivals-alert" key={i}>
-                          <AlertIcon />
-                          <span>{inc.text}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
               {(status === 'live' || status === 'reconnecting') &&
