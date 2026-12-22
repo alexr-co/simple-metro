@@ -55,7 +55,22 @@ const DIRECTED: Directed[] = ROUTES.flatMap((r) => [direct(r, 0), direct(r, 1)])
 const TERMINALS = new Set(DIRECTED.flatMap((d) => [d.stations[0], d.stations[d.stations.length - 1]]));
 export const isTerminal = (id: string): boolean => TERMINALS.has(id);
 
-function pointAt(d: Directed, s: number): { x: number; y: number; angle: number } {
+// Which way, and how many slots, a line is shifted from the track's centre at
+// distance s (as offsetPath in map-geometry.ts draws it). At a bend or a
+// station it's the average of the pieces either side.
+function sideAt({ track, dir, path, cum }: Directed, s: number): [number, number] {
+  let x = 0, y = 0, n = 0;
+  for (let i = 1; i < path.length; i++) {
+    if (cum[i] < s - 1e-6 || cum[i - 1] > s + 1e-6) continue;
+    const dx = path[i][0] - path[i - 1][0], dy = path[i][1] - path[i - 1][1], len = Math.hypot(dx, dy) || 1e-9;
+    // Slots are to the right of direction 0, so to the left of direction 1.
+    const slot = dir === 0 ? track.slots[i - 1] : -track.slots[track.slots.length - i];
+    x += (-dy / len) * slot; y += (dx / len) * slot; n++;
+  }
+  return n ? [x / n, y / n] : [0, 0];
+}
+
+function pointAt(d: Directed, s: number): { x: number; y: number; angle: number; side: [number, number] } {
   const { path, cum } = d;
   let i = 1;
   while (i < path.length - 1 && cum[i] < s) i++;
@@ -63,7 +78,7 @@ function pointAt(d: Directed, s: number): { x: number; y: number; angle: number 
   const k = Math.min(1, Math.max(0, (s - cum[i - 1]) / seg));
   const [x0, y0] = path[i - 1];
   const [x1, y1] = path[i];
-  return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k, angle: Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI };
+  return { x: x0 + (x1 - x0) * k, y: y0 + (y1 - y0) * k, angle: Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI, side: sideAt(d, s) };
 }
 
 /** lat/lon → map units. */
@@ -97,7 +112,8 @@ const MAX_FRACTION = 0.85;
 
 export interface Placed {
   v: Vehicle;
-  x: number; y: number;
+  x: number; y: number;     // on the track's centre
+  side: [number, number];   // from there to its own line, in line spacings
   angle: number;            // direction of travel, degrees (0 = east, 90 = south)
   at: string | null;        // map id of the station it's stopped at
   next: string;             // map id of the station it's at or heading to

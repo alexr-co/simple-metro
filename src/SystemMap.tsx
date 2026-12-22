@@ -76,6 +76,19 @@ function AgeChip({ updatedAt }: { updatedAt: number }) {
   return <>Positions as of {sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)} min`} ago</>;
 }
 
+/** Shifts a train from the track's centre onto its own line. The two scales
+    keep the line spacing out of the animated part, so trains glide between
+    updates but stay on their lines while zooming. */
+function OnLine({ side: [x, y], pitch, children }: { side: [number, number]; pitch: number; children: ReactNode }) {
+  return (
+    <g transform={`scale(${pitch})`}>
+      <g className="mx-side" style={{ transform: `translate(${x}px, ${y}px)` }}>
+        <g transform={`scale(${1 / pitch})`}>{children}</g>
+      </g>
+    </g>
+  );
+}
+
 export default function SystemMap({
   trains, batch, station, nameOf, onPickStation, alertStations, lineAlertStations, outages, status, hasData, updatedAt,
   hovered, selected, onHover, onSelect, dark,
@@ -294,7 +307,8 @@ export default function SystemMap({
   // Line offsets and labels are recomputed only when the scale changes
   // noticeably (not every frame of a window resize).
   const kq = Math.exp(Math.round(Math.log(k) * 12) / 12);
-  const tracks = useMemo(() => ROUTES.map((rt) => offsetPath(rt, pitchPx(kq) / kq)), [kq]);
+  const pitch = pitchPx(kq) / kq;
+  const tracks = useMemo(() => ROUTES.map((rt) => offsetPath(rt, pitch)), [pitch]);
   // At level 0 the view doesn't move, so labels are kept inside it.
   const fitBox = zoom === 0
     ? [cx - W / 2, cy - H / 2, cx + W / 2, cy + H / 2].map((v) => Math.round(v)) as [number, number, number, number]
@@ -327,11 +341,13 @@ export default function SystemMap({
     const tagY = fitsRight || fitsLeft ? 0 : r * 2.6 * k + 29;
     return (
       <g key={`${batch} ${v.id} ${t.jumps}`} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
-        <g transform={`scale(${1 / k}) translate(${tagX} ${tagY})`} className="mx-tag">
-          <rect y={-21} width={tagW} height={42} rx={8} />
-          <text x={11} y={-4}>{line1.toUpperCase()}</text>
-          <text x={11} y={13} className={held ? 'held' : 'sub'}>{where.toUpperCase()}</text>
-        </g>
+        <OnLine side={t.p.side} pitch={pitch}>
+          <g transform={`scale(${1 / k}) translate(${tagX} ${tagY})`} className="mx-tag">
+            <rect y={-21} width={tagW} height={42} rx={8} />
+            <text x={11} y={-4}>{line1.toUpperCase()}</text>
+            <text x={11} y={13} className={held ? 'held' : 'sub'}>{where.toUpperCase()}</text>
+          </g>
+        </OnLine>
       </g>
     );
   };
@@ -433,7 +449,7 @@ export default function SystemMap({
                 {[...fading, ...(followed ? [followed] : [])].map((p) => {
                   const ahead = trackAhead(p);
                   if (!ahead) return null;
-                  const points = offsetPath(ahead, pitchPx(kq) / kq).map(([x, y]) => `${x},${y}`).join(' ');
+                  const points = offsetPath(ahead, pitch).map(([x, y]) => `${x},${y}`).join(' ');
                   return (
                     <g key={p.v.id} className={'mx-ahead' + (p === followed ? '' : ' out')} stroke={LINES[ahead.line].color}>
                       <polyline className="glow" points={points} strokeWidth={(lineWidthPx(k) * 2.6) / k} />
@@ -534,6 +550,7 @@ export default function SystemMap({
                        onPointerEnter={(e) => { if (e.pointerType === 'mouse') onHover(v.id); }}
                        onPointerLeave={() => onHover(null)}
                        onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) onHover(v.id); }} onBlur={() => onHover(null)}>
+                      <OnLine side={t.p.side} pitch={pitch}>
                       {TOUCH && <circle r={TOUCH_TRAIN_PX / k} className="hit" />}
                       {(isSel || isHov) && <circle r={r * 2.6} className="ring" strokeWidth={(isSel ? 2.2 : 1.2) * f} />}
                       <path className="arrow" transform={`rotate(${angle}) scale(${f})`} d="M8.5 -5L18 0L8.5 5Z" />
@@ -543,6 +560,7 @@ export default function SystemMap({
                         strokeWidth: (held ? 3 : 1.5) * f,
                         filter: glow,
                       }} />
+                      </OnLine>
                     </g>
                   );
                 })}
