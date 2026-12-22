@@ -146,7 +146,8 @@ It reads four saved files in `scripts/system-map/`:
 Each station is snapped onto its track, and points where WMATA's track data doubles back on
 itself are dropped. Lines, stations and trains are sized in screen pixels
 (`src/lib/map-geometry.ts`), so they stay readable from the whole-system view down to street
-level, and lines that share track are offset side by side by the app. The build only reads the saved files, so CI can
+level, and lines that share track are offset side by side by the app. Where lines part, they stay
+side by side until their tracks are apart. The build only reads the saved files, so CI can
 rebuild the map without a network connection. To change the network, edit
 `scripts/system-map/model.py` and run `python3 scripts/system-map/build.py`.
 

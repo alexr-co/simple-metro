@@ -95,6 +95,77 @@ def centreline(r):
 
 LINES = {r: centreline(r) for r in ROUTES}
 
+# Where lines part, their tracks run together for a while before they split.
+# There the lines stay side by side in the slots given here, then ease back to
+# their own once the tracks are apart. Each parting: the station, then two
+# branches of {route: slot}, each with a station further along it. The slots
+# carry on from the shared track, so nothing crosses. (At East Falls Church,
+# Silver leaves on Orange's north side; the swap is under the station's ring.)
+PARTINGS = [
+    ('K05', ('K06', {'OR': 0}), ('N01', {'SV_G': -1, 'SV_D': -1})),
+    ('C05', ('K01', {'OR': -1, 'SV_G': 0, 'SV_D': 0}), ('C06', {'BL': 1})),
+    ('C07', ('F03', {'YL': 0.5}), ('C06', {'BL': -0.5})),
+    ('C13', ('C14', {'YL': 0.5}), ('J02', {'BL': -0.5})),
+    ('D03', ('F04', {'GR': 0.5}), ('C07', {'YL': -0.5})),
+    ('D08', ('D09', {'OR': -1, 'SV_D': 0}), ('G01', {'BL': 1, 'SV_G': 0})),
+]
+APART = 15      # tracks this far apart (100 m) no longer need separate slots
+EASE = 45       # and the lines take this long to ease back
+STEP = 5        # spacing of the points added for it
+
+def outward(r, st, to):
+    """Route r from station st towards `to`: its points, slots, and whether that's backwards."""
+    path, slots = LINES[r]; ids = [c and mid(c) for *_, c in path]
+    i, back = ids.index(mid(st)), ids.index(mid(to)) < ids.index(mid(st))
+    return (path[:i + 1][::-1], slots[:i][::-1], back) if back else (path[i:], slots[i:], back)
+
+def part(st, one, other):
+    ref, _, _ = outward(next(iter(one[1])), st, one[0]); ref = [p[:2] for p in ref]
+    def gap(q):
+        w = nearest(ref, q)[1]; return math.dist(q, w), w
+    # How far along the other branch the tracks are still close.
+    pts, _, _ = outward(next(iter(other[1])), st, other[0]); shared = 0
+    for a, b in zip(pts, pts[1:]):
+        n = max(1, math.ceil(math.dist(a[:2], b[:2]) / STEP)); near = True
+        for k in range(1, n + 1):
+            q = [a[t] + (b[t] - a[t]) * k / n for t in (0, 1)]
+            near = gap(q)[0] < APART
+            if not near: break
+            shared += math.dist(a[:2], b[:2]) / n
+        if not near: break
+    new = {}
+    for branch, (to, want) in enumerate((one, other)):
+        for r, slot in want.items():
+            pts, slots, back = outward(r, st, to)
+            out, outs, s = [pts[0]], [], 0
+            for i, (a, b) in enumerate(zip(pts, pts[1:])):
+                L = math.dist(a[:2], b[:2])
+                n = max(1, math.ceil(L / STEP)) if s < shared + EASE else 1
+                for k in range(1, n + 1):
+                    q = [a[t] + (b[t] - a[t]) * k / n for t in (0, 1)]
+                    if branch and not b[2] and s + L * k / n <= shared:
+                        # The same track, surveyed twice: use one centre line for both.
+                        d, w = gap(q); f = min(1, max(0, (8 - d) / 6))
+                        q = [q[t] + (w[t] - q[t]) * f for t in (0, 1)]
+                    t = min(1, max(0, (s + L * (k - 0.5) / n - shared) / EASE))
+                    t = t * t * (3 - 2 * t)
+                    out.append([*q, b[2] if k == n else None])
+                    outs.append(slot + (slots[i] - slot) * t)
+                s += L
+            # Drop the added points that turned out not to matter.
+            keep, keeps, i = [out[0]], [], 0
+            while i < len(outs):
+                j = i + 1
+                while j < len(outs) and outs[j] == outs[i] and not out[j][2]: j += 1
+                run = geo._simplify([tuple(p[:2]) for p in out[i:j + 1]], 0.2)
+                keep += [[*p, None] for p in run[1:-1]] + [out[j]]; keeps += [outs[i]] * (len(run) - 1)
+                i = j
+            keep = [[round(x, 1), round(y, 1), c] for x, y, c in keep]; keeps = [round(v, 3) for v in keeps]
+            path, own = LINES[r]; at = [c and mid(c) for *_, c in path].index(mid(st))
+            new[r] = (keep[::-1] + path[at + 1:], keeps[::-1] + own[at:]) if back else (path[:at] + keep, own[:at] + keeps)
+    LINES.update(new)
+for p_ in PARTINGS: part(*p_)
+
 # Station markers: a dot on one line, a pill across parallel lines, a ring
 # where lines cross or meet. spread = how many line-widths the pill or ring
 # must span (the app sizes them in screen pixels); ang = the pill's direction.
@@ -152,7 +223,8 @@ export interface MapRoute {{
   stations: string[];
   /** The track's centre line: [x, y, platform code or null between stations]. */
   path: [number, number, string | null][];
-  /** For each piece of path, this line's slot on shared track (0 alone, ±0.5 for two, −1/0/1 for three). */
+  /** For each piece of path, this line's slot on shared track (0 alone, ±0.5 for two, −1/0/1 for three).
+      Where lines part it eases from one to the other. */
   slots: number[];
 }}
 /** One per service pattern (Silver has two eastern ends). */
