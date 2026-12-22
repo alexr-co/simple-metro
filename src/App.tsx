@@ -7,7 +7,8 @@ import {
   type Weekday, type StationTimes, type SchedTrain, type ElevatorOutage, type Vehicle,
 } from './lib/metro-data';
 import * as api from './lib/metro-api';
-import { parseStationSlug, stationFromSlug, stationPath, SLUG_ALIASES } from './lib/urls';
+import { parseStationSlug, stationFromSlug, stationPath } from './lib/urls';
+import { searchStations } from './lib/station-search';
 import { useNowSecond } from './lib/now';
 import {
   placeVehicle, matchRows, whereText, incidentStations, isTerminal, mapId, type Placed,
@@ -452,15 +453,7 @@ function StationPicker({
     return () => menu.removeEventListener('scroll', onScroll);
   }, [open]);
 
-  // Filter by station name, plus the short slug aliases (e.g. "dca" → Reagan,
-  // "iad" → Dulles) so the well-known shortcuts find their station too.
-  const q = query.trim().toLowerCase();
-  const filtered = q === ''
-    ? stations
-    : stations.filter((s) =>
-        s.name.toLowerCase().includes(q) ||
-        Object.entries(SLUG_ALIASES).some(
-          ([slug, name]) => name === s.name && slug.includes(q)));
+  const filtered = searchStations(query, stations);
 
   return (
     <div ref={wrapRef} className={'mx-selectwrap' + (open ? ' open' : '')}>

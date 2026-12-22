@@ -7,6 +7,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
 - Real-time train predictions for every WMATA Metrorail platform — up to 5 upcoming
   trains per direction with real predicted arrival times and car counts — plus service
   incidents and the full station list.
+- Station search that forgives typos ("roslyn") and knows other names: airport codes, former
+  names and universities (`src/lib/station-search.ts`).
 - A per-station **Info tab**: whether the station is open now, first/last trains today,
   street address with a maps link, live elevator/escalator outages, and service alerts. The tab
   shows how many alerts there are.
@@ -191,7 +193,7 @@ written outside the project.
 |---|---|
 | `npm run dev` | App + API with hot reload |
 | `npm run lint` | ESLint |
-| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement, map zoom |
+| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement, map zoom, station search |
 | `npm run build` | Typechecks the app and the Worker, then builds both into `dist/` |
 | `npm run check` | All of the above, as CI runs them |
 | `npm run preview` | Builds and serves the production output locally. It doesn't load `.dev.vars`, so API data calls fail; use it to check the built site and its headers. |
