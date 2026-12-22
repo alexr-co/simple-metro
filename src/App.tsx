@@ -278,6 +278,16 @@ function SchedList({ label, trains }: { label: string; trains: SchedTrain[] }) {
   );
 }
 
+function AlertIcon() {
+  return (
+    <svg className="mx-tri" width="13" height="13" viewBox="0 0 18 18" aria-hidden="true">
+      <path d="M9 1.5 17 16H1L9 1.5Z" fill="var(--warn)" />
+      <rect x="8.1" y="6.4" width="1.8" height="5" rx="0.9" fill="#14130E" />
+      <circle cx="9" cy="13.2" r="1" fill="#14130E" />
+    </svg>
+  );
+}
+
 function InfoTab({ station, times, elevator, incidents, loading, error }: {
   station: Station;
   times: StationTimes | null;
@@ -286,15 +296,23 @@ function InfoTab({ station, times, elevator, incidents, loading, error }: {
   loading: boolean;
   error: boolean;
 }) {
+  // Alerts come first, and don't wait for (or fail with) the rest of the tab.
+  const alerts = incidents.length > 0 && (
+    <div className="mx-infocard">
+      <div className="mx-infocard-title">Service alerts</div>
+      {incidents.map((inc, i) => (
+        <div className="mx-info-alert" key={i}>{inc.text}</div>
+      ))}
+    </div>
+  );
   if (!times) {
-    if (loading) return <div className="mx-loading">Loading station info…</div>;
-    if (error) return (
+    const rest = loading ? <div className="mx-loading">Loading station info…</div> : error ? (
       <div className="mx-noarrivals">
         <div className="mx-noarrivals-title">Couldn’t load station info</div>
         <div className="mx-loaderror-sub">Switch tabs and back to retry.</div>
       </div>
-    );
-    return null;
+    ) : null;
+    return alerts ? <div className="mx-info">{alerts}{rest}</div> : rest;
   }
   const today = nowInET().weekday;
   const status = operatingStatus(station.codes, times);
@@ -309,6 +327,7 @@ function InfoTab({ station, times, elevator, incidents, loading, error }: {
 
   return (
     <div className="mx-info">
+      {alerts}
       {status && (
         <div className={'mx-infocard mx-opstatus ' + (status.open ? 'open' : 'closed')}>
           <span className="mx-opdot" />
@@ -326,15 +345,6 @@ function InfoTab({ station, times, elevator, incidents, loading, error }: {
           <a className="mx-maplink" href={mapsUrl} target="_blank" rel="noreferrer">
             Open in Maps →
           </a>
-        </div>
-      )}
-
-      {incidents.length > 0 && (
-        <div className="mx-infocard">
-          <div className="mx-infocard-title">Service alerts</div>
-          {incidents.map((inc, i) => (
-            <div className="mx-info-alert" key={i}>{inc.text}</div>
-          ))}
         </div>
       )}
 
@@ -662,7 +672,6 @@ export default function App() {
   const [boardUpdatedAt, setUpdatedAt] = useState<number | null>(null);
   const [failing, setFailing] = useState(false);
   const [sheet, setSheet] = useState(false);
-  const [alertsOpen, setAlertsOpen] = useState(false);
   const [spin, setSpin] = useState(0);
   const reqId = useRef(0);
 
@@ -1046,8 +1055,6 @@ export default function App() {
         </div>
         <div className="mx-live">
           <button className="mx-srcbtn" onClick={() => setSheet(true)} title="Data source">
-            {/* Slot matches the alert triangle's width so the "LIVE" label and
-                the "SERVICE ALERT" label share the same left edge. */}
             <span className="mx-doticon"><span className={'mx-dot ' + status} /></span>
             <span className="mx-srclabel">{STATUS_LABEL[status]}</span>
           </button>
@@ -1059,33 +1066,6 @@ export default function App() {
             </svg>
           </button>
         </div>
-
-        {/* Service alerts sit directly under the live status and above the tabs,
-            so they're visible from both tabs. Full text is mirrored in Info. */}
-        {incidents.length > 0 && trains.length > 0 && status !== 'error' && (
-          <div className={'mx-alertbox' + (alertsOpen ? ' open' : '') + (holdOld ? ' switching' : '')}>
-            <button className="mx-alerttoggle" onClick={() => setAlertsOpen((o) => !o)}>
-              <svg className="mx-tri" width="13" height="13" viewBox="0 0 18 18">
-                <path d="M9 1.5 17 16H1L9 1.5Z" fill="var(--warn)" />
-                <rect x="8.1" y="6.4" width="1.8" height="5" rx="0.9" fill="#14130E" />
-                <circle cx="9" cy="13.2" r="1" fill="#14130E" />
-              </svg>
-              <span className="mx-alertcount">
-                {incidents.length} service alert{incidents.length > 1 ? 's' : ''}
-              </span>
-              <svg className="mx-alertchev" width="12" height="12" viewBox="0 0 14 14">
-                <path d="M3 5l4 4 4-4" stroke="currentColor" strokeWidth="2"
-                      fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            {alertsOpen && (
-              <div className="mx-alertlist">
-                {incidents.slice(0, 6).map((inc, i) =>
-                  <div className="mx-alerttext" key={i}>{inc.text}</div>)}
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       {/* On small screens the map slides in over this part, between the station
@@ -1105,7 +1085,10 @@ export default function App() {
                 onClick={() => { setTab('info'); setInfoError(false); }}>
           Info
           {incidents.length > 0 && (
-            <span className="mx-tabbadge" aria-label="has service alerts" />
+            <span className="mx-tabalerts" role="img"
+                  aria-label={`${incidents.length} service alert${incidents.length > 1 ? 's' : ''}`}>
+              <AlertIcon />{incidents.length}
+            </span>
           )}
         </button>
       </nav>
@@ -1138,11 +1121,7 @@ export default function App() {
                     <div className="mx-noarrivals-alerts">
                       {incidents.slice(0, 4).map((inc, i) => (
                         <div className="mx-noarrivals-alert" key={i}>
-                          <svg width="13" height="13" viewBox="0 0 18 18" aria-hidden="true">
-                            <path d="M9 1.5 17 16H1L9 1.5Z" fill="var(--warn)" />
-                            <rect x="8.1" y="6.4" width="1.8" height="5" rx="0.9" fill="#14130E" />
-                            <circle cx="9" cy="13.2" r="1" fill="#14130E" />
-                          </svg>
+                          <AlertIcon />
                           <span>{inc.text}</span>
                         </div>
                       ))}

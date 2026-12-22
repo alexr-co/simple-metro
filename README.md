@@ -8,7 +8,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
   trains per direction with real predicted arrival times and car counts — plus service
   incidents and the full station list.
 - A per-station **Info tab**: whether the station is open now, first/last trains today,
-  street address with a maps link, live elevator/escalator outages, and service alerts.
+  street address with a maps link, live elevator/escalator outages, and service alerts. The tab
+  shows how many alerts there are.
 - Clean per-station URLs (e.g. `/stations/dca`, `/stations/dupont-circle`) with short
   aliases for airports and well-known stops.
 - On screens at least 860px wide and 460px tall (laptops, tablets and an open foldable like
@@ -17,7 +18,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
   - Click a station to see its arrivals. Hovering an arrival highlights its train, and
     clicking either one follows the train and fades the other lines.
   - Trains stopped mid-route for 2+ minutes show as held.
-  - Stations named in service alerts, and stations with an elevator out, get a badge.
+  - Stations affected by a service alert get a badge: the ones it names, and the ones between
+    them when it's about a stretch of track. So do stations with an elevator out.
   - Zoom from the whole system down to a few stations with the buttons, by scrolling, or by
     pinching. The zoom level is remembered.
   - The map button hides it: the map slides away and the arrivals move to the centre.
