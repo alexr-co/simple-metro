@@ -21,7 +21,7 @@ A fast, real-time arrivals board for the Washington DC Metro.
 - On screens at least 860px wide and 460px tall (laptops, tablets and an open foldable like
   the iPhone Duo in landscape), a **live train map** beside the arrivals: a real-proportion map of
   the whole system with every train in service, centred on the selected station.
-  - Click a station to see its arrivals. Hovering an arrival highlights its train, and
+  - Click a station or its name to see its arrivals. Hovering an arrival highlights its train, and
     clicking either one follows the train: the track from there to its last stop lights up
     and the other lines fade. Clicking anywhere else
     on the map stops following.

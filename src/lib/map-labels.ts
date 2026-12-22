@@ -158,8 +158,8 @@ const PLACE_PAD_PX = 14;             // keeps names well apart from everything
 export interface Place { text: string; x: number; y: number }
 export interface PlacedPlace { text: string; x: number; y: number }
 
-/** Box of a placed station label, for collision tests. */
-function stationLabelBox(l: PlacedLabel, k: number, pad: number): Box {
+/** Box of a placed station label and its badges, with `pad` map units around it. */
+export function stationLabelBox(l: PlacedLabel, k: number, pad: number): Box {
   const fs = LABEL_PX / k, w = l.text.length * (fs * CHAR_W + TRACK_PX / k);
   const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
   const midY = l.y - fs * 0.36;
