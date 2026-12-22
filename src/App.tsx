@@ -987,7 +987,12 @@ export default function App() {
     return { p, heldMin: mins >= HELD_AFTER_MIN ? Math.round(mins) : null, eta: etaById.get(p.v.id) ?? null };
   });
   const heldById = new Map(mapTrains.filter((t) => t.heldMin != null).map((t) => [t.p.v.id, t.heldMin!]));
+  // Stations alerts are about, and the others on a line with an alert: together,
+  // every station whose Info tab lists one.
   const alertStations = useMemo(() => incidentStations(allIncidents, stations), [allIncidents, stations]);
+  const lineAlertStations = useMemo(() => new Set(stations
+    .filter((s) => allIncidents.some((i) => i.lines.some((l) => s.lines.includes(l))))
+    .map((s) => mapId(s.codes[0])).filter((id) => !alertStations.has(id))), [allIncidents, stations, alertStations]);
   // A followed train that has left service (or the map) is no longer selected.
   const selected = selectedTrain && placed.some((p) => p.v.id === selectedTrain) ? selectedTrain : null;
   const rowLink: RowLink | undefined = mapOn ? {
@@ -1035,7 +1040,7 @@ export default function App() {
     <div className={'mx-mapslot' + (mapOn ? '' : ' out')} inert={!mapOn}>
       <SystemMap
         trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
-        alertStations={alertStations} outages={outages} status={status}
+        alertStations={alertStations} lineAlertStations={lineAlertStations} outages={outages} status={status}
         hasData={vehicles !== null} updatedAt={updatedAt}
         hovered={hoveredTrain} selected={selected}
         onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}

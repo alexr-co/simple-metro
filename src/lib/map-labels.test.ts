@@ -48,6 +48,17 @@ describe('placeLabels', () => {
     }
   });
 
+  it('names stations in `ahead` before others with the same badges', () => {
+    const k = scale(2400), badges = new Map(MARKERS.map((m) => [m.id, 1]));
+    const count = (ahead: Set<string>, of: Set<string>) =>
+      placeLabels(k, 'A01', undefined, badges, ahead).filter((lb) => of.has(lb.id)).length;
+    const named = new Set(placeLabels(k, 'A01', undefined, badges).map((lb) => lb.id));
+    const dropped = new Set(MARKERS.map((m) => m.id).filter((id) => !named.has(id)));
+    expect(dropped.size).toBeGreaterThan(0);
+    expect(count(new Set(), dropped)).toBe(0);
+    expect(count(dropped, dropped)).toBeGreaterThan(0);
+  });
+
   it('drops labels when zoomed out, but keeps line ends and the selected station', () => {
     const labels = placeLabels(scale(VIEW.w), 'C03');   // Farragut West, in the crowded core
     const ids = new Set(labels.map((lb) => lb.id));

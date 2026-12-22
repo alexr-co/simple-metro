@@ -4,7 +4,7 @@
    on-screen size, so zooming in makes room for more of them.
 
    Greedy: the selected station first, then line ends, then transfer
-   stations, then those with badges, then the rest nearest the selected station first. Each tries the
+   stations, then those in `ahead`, then the rest nearest the selected station first. Each tries the
    spots around its marker in turn and takes the first that overlaps no other
    label or station and crosses no line; the important ones may cross a line
    (the label's halo keeps it readable) rather than go missing, and the
@@ -92,17 +92,18 @@ const SIDES: [number, number][] = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [
 /** Labels that fit at scale k (screen px per map unit), keeping `selected`
     (a map id) first. With `bounds` (map units: x0, y0, x1, y1), labels also
     stay inside it: used for the whole-system view, which doesn't move.
-    `badges` says how many badges follow a station's name; those stations are
-    named ahead of ordinary ones. */
+    `badges` says how many badges follow a station's name, and stations in
+    `ahead` are named before other ordinary ones. */
 export function placeLabels(
   k: number, selected: string, bounds?: Box, badges: ReadonlyMap<string, number> = new Map(),
+  ahead: ReadonlySet<string> = new Set(),
 ): PlacedLabel[] {
   const fs = LABEL_PX / k, pad = PAD_PX / k;
   const charW = fs * CHAR_W + TRACK_PX / k;
   const byId = new Map(MARKERS.map((m) => [m.id, m]));
   const sel = byId.get(selected);
   const dist = (m: Marker) => (sel ? Math.hypot(m.x - sel.x, m.y - sel.y) : 0);
-  const rank = (m: Marker) => (m.id === selected ? 0 : NAMES[m.id]?.terminal ? 1 : m.kind === 'ring' ? 2 : badges.has(m.id) ? 3 : 4);
+  const rank = (m: Marker) => (m.id === selected ? 0 : NAMES[m.id]?.terminal ? 1 : m.kind === 'ring' ? 2 : ahead.has(m.id) ? 3 : 4);
   const order = [...MARKERS].sort((a, b) => rank(a) - rank(b) || dist(a) - dist(b));
 
   const taken: Box[] = MARKERS.map((m) => {

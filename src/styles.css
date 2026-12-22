@@ -717,6 +717,8 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 }
 .mx-alertmark .tri { fill: var(--alert); stroke: var(--stage); stroke-width: 1.2; stroke-linejoin: round; }
 .mx-alertmark .bang { stroke: #16140d; stroke-width: 1.6; stroke-linecap: round; }
+.mx-alertmark.line .tri { fill: var(--stage); stroke: var(--alert); stroke-width: 1.6; }
+.mx-alertmark.line .bang { stroke: var(--alert); }
 .mx-outmark rect { fill: var(--outage); }
 .mx-outmark path { fill: #fff; }
 .mx-selst circle { fill: none; stroke: var(--ink); stroke-width: 3px; vector-effect: non-scaling-stroke; }

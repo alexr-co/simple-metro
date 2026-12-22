@@ -76,14 +76,15 @@ function AgeChip({ updatedAt }: { updatedAt: number }) {
 }
 
 export default function SystemMap({
-  trains, station, nameOf, onPickStation, alertStations, outages, status, hasData, updatedAt,
+  trains, station, nameOf, onPickStation, alertStations, lineAlertStations, outages, status, hasData, updatedAt,
   hovered, selected, onHover, onSelect, dark,
 }: {
   trains: MapTrain[];
   station: string;                       // map id of the selected station
   nameOf: (id: string) => string;
   onPickStation: (id: string) => void;
-  alertStations: Set<string>;
+  alertStations: Set<string>;            // stations a service alert is about
+  lineAlertStations: Set<string>;        // other stations on a line with one
   outages: ElevatorOutage[];
   status: Status;
   hasData: boolean;                      // train positions have arrived at least once
@@ -276,8 +277,12 @@ export default function SystemMap({
   const f = r / TRAIN_R;
   // Badges after a station's name: a service alert, then an elevator outage.
   const outageIds = useMemo(() => new Set(outages.map((o) => mapId(o.station))), [outages]);
-  const badges = useMemo(() => new Map([...alertStations, ...outageIds].map((id) =>
-    [id, Number(alertStations.has(id)) + Number(outageIds.has(id))])), [alertStations, outageIds]);
+  const badges = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const ids of [alertStations, lineAlertStations, outageIds]) for (const id of ids) n.set(id, (n.get(id) ?? 0) + 1);
+    return n;
+  }, [alertStations, lineAlertStations, outageIds]);
+  const ahead = useMemo(() => new Set([...alertStations, ...outageIds]), [alertStations, outageIds]);
   // Line offsets and labels are recomputed only when the scale changes
   // noticeably (not every frame of a window resize).
   const kq = Math.exp(Math.round(Math.log(k) * 12) / 12);
@@ -288,7 +293,7 @@ export default function SystemMap({
     : null;
   const fitKey = fitBox?.join(',') ?? '';
   // eslint-disable-next-line react-hooks/exhaustive-deps -- fitBox is captured via fitKey
-  const labels = useMemo(() => placeLabels(kq, station, fitBox ?? undefined, badges), [kq, station, fitKey, badges]);
+  const labels = useMemo(() => placeLabels(kq, station, fitBox ?? undefined, badges, ahead), [kq, station, fitKey, badges, ahead]);
   const labelById = new Map(labels.map((lb) => [lb.id, lb]));
   const outageText = (id: string) => outages.filter((o) => mapId(o.station) === id)
     .map((o) => o.location).join('; ');
@@ -328,7 +333,7 @@ export default function SystemMap({
     const lb = labelById.get(id), m = markerById.get(id);
     if (!m) return null;
     if (lb) {
-      const { x, y } = badgeSpot(lb, kind === 'outage' && alertStations.has(id) ? 1 : 0, k);
+      const { x, y } = badgeSpot(lb, kind === 'outage' && lb.badges > 1 ? 1 : 0, k);
       return `translate(${x} ${y}) scale(${BADGE_PX / 16 / k})`;
     }
     const e = markerExtentPx(m, k) / k + 6 * f;
@@ -468,6 +473,14 @@ export default function SystemMap({
                     </g>
                   );
                 })}
+                {/* On a line with an alert: a quieter badge, and only after a name. */}
+                {[...lineAlertStations].filter((id) => labelById.has(id)).map((id) => (
+                  <g key={'l' + id} transform={badgeAt(id, 'alert') ?? undefined} className="mx-alertmark line"
+                     onClick={click(() => onPickStation(id))}>
+                    <title>{`Service alert on this line: ${nameOf(id)}`}</title>
+                    <AlertMark />
+                  </g>
+                ))}
                 {[...outageIds].map((id) => {
                   const at = badgeAt(id, 'outage');
                   return at && (
