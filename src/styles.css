@@ -729,7 +729,9 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   .mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5px; stroke-opacity: 0.5; vector-effect: non-scaling-stroke; }
 }
 
-.mx-mtrain { cursor: pointer; transition: transform 1s ease, opacity 0.3s; outline: none; }
+/* Trains fade in where they are, then glide as new positions arrive. */
+.mx-mtrain { cursor: pointer; transition: transform 1s ease, opacity 0.3s; outline: none; animation: mx-trainin 0.5s ease-out; }
+@keyframes mx-trainin { from { opacity: 0; } }
 .mx-trains.stale .mx-mtrain { opacity: 0.4; }
 .mx-mtrain.dim { opacity: 0.3; }
 .mx-mtrain .dot { stroke: var(--train-edge); }
@@ -751,6 +753,8 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   background: var(--card); border: 1px solid var(--rule);
   font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
 }
+/* Positions usually load at once, so the note waits a moment before showing. */
+.mx-mapchip.loading { animation: mx-fadein 0.2s ease-out 0.5s backwards; }
 .mx-mapclosed {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   padding: 22px 28px; border-radius: 14px; background: var(--card); border: 1px solid var(--rule);
@@ -776,7 +780,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 
 @media (prefers-reduced-motion: reduce) {
   .mx-view, .mx-mtrain, .mx-tagpos, .mx-ahead, .mx-lines polyline { transition: none; }
-  .mx-selst .pulse, .mx-mtrain .dot.held { animation: none; }
+  .mx-selst .pulse, .mx-mtrain, .mx-mtrain .dot.held { animation: none; }
 }
 
 /* Light/dark switch: the old theme fades out as the new one fades in. */

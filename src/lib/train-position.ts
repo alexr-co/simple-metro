@@ -136,6 +136,19 @@ export function placeVehicle(v: Vehicle): Placed | null {
   return { v, ...pointAt(route, s), at: null, next, s, route };
 }
 
+// Further than a train can go between two snapshots: 1 km, in map units.
+const JUMP = 150;
+
+/** Trains that are suddenly somewhere else, which happens when the feed gives
+    a train's id to another trip or corrects its position. */
+export function jumped(before: Placed[], after: Placed[]): string[] {
+  const was = new Map(before.map((p) => [p.v.id, p]));
+  return after.filter((p) => {
+    const b = was.get(p.v.id);
+    return b && Math.hypot(p.x - b.x, p.y - b.y) > JUMP;
+  }).map((p) => p.v.id);
+}
+
 /** The track a train still has to cover: from where it is to its last stop,
     which can be short of the end of the line. null once it's there. */
 export function trackAhead(p: Placed): MapRoute | null {

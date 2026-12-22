@@ -155,7 +155,8 @@ first, then the ends of the lines, then transfer stations, then whatever else fi
 overlapping. Place names go in after that, biggest place first, wherever they clear the
 stations, their names and the lines.
 
-Each train is drawn on its line's track. A stopped train sits at its station. A moving
+Each train is drawn on its line's track. Trains fade in where they are when the map opens, then glide between
+updates; one that jumps further than it could have driven fades in at its new spot. A stopped train sits at its station. A moving
 one sits between its previous and next stations, at the point on the track closest to its
 GPS position (`src/lib/train-position.ts`). Predictions carry no train id, so arrival rows are
 paired with map trains by line, direction and destination, nearest train first.
