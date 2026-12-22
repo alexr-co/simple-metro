@@ -58,6 +58,7 @@ const TOUCH = typeof window.matchMedia === 'function' && window.matchMedia('(poi
 const TOUCH_STATION_PX = 20, TOUCH_TRAIN_PX = 14;
 const NEAREST = new Map(MARKERS.map((m) => [m.id,
   Math.min(...MARKERS.filter((o) => o !== m).map((o) => Math.hypot(o.x - m.x, o.y - m.y)))]));
+const HIGHLIGHT_FADE_MS = 300; // keep in step with .mx-ahead in styles.css
 const TAG_EDGE_PX = 8;         // a followed train's tag stays this far inside the map
 
 // Badge corners around a station (alert first, then elevator), away from its label.
@@ -259,7 +260,22 @@ export default function SystemMap({
 
   const sel = trains.find((t) => t.p.v.id === selected) ?? null;
   const focusLine = sel?.p.v.line ?? null;
-  const ahead = sel && trackAhead(sel.p);
+  // The followed train's track ahead lights up. When it's no longer followed,
+  // its track stays drawn until it has faded out.
+  const followed = sel?.p ?? null;
+  const [lastFollowed, setLastFollowed] = useState<Placed | null>(null);
+  const [fading, setFading] = useState<Placed[]>([]);
+  if (followed !== lastFollowed) {
+    setLastFollowed(followed);
+    if (followed?.v.id !== lastFollowed?.v.id) {
+      setFading([...fading, ...(lastFollowed ? [lastFollowed] : [])].filter((p) => p.v.id !== followed?.v.id));
+    }
+  }
+  useEffect(() => {
+    if (fading.length === 0) return;
+    const t = setTimeout(() => setFading([]), HIGHLIGHT_FADE_MS + 100);
+    return () => clearTimeout(t);
+  }, [fading]);
   const stale = status === 'reconnecting' || status === 'error';
   // Lines, stations and trains have on-screen sizes; in map units they're px / k.
   const r = trainRadiusPx(k) / k;
@@ -397,12 +413,17 @@ export default function SystemMap({
                   <polyline key={i} points={tracks[i].map(([x, y]) => `${x},${y}`).join(' ')}
                             stroke={LINES[l].color} strokeWidth={lineWidthPx(k) / k} className={focusLine === l ? 'on' : ''} />
                 )))}
-                {/* The followed train's way to its last stop. */}
-                {ahead && [2.6, 1.15].map((wider, i) => (
-                  <polyline key={'ahead' + i} className={i === 0 ? 'ahead glow' : 'ahead'} stroke={LINES[ahead.line].color}
-                            points={offsetPath(ahead, pitchPx(kq) / kq).map(([x, y]) => `${x},${y}`).join(' ')}
-                            strokeWidth={(lineWidthPx(k) * wider) / k} />
-                ))}
+                {[...fading, ...(followed ? [followed] : [])].map((p) => {
+                  const ahead = trackAhead(p);
+                  if (!ahead) return null;
+                  const points = offsetPath(ahead, pitchPx(kq) / kq).map(([x, y]) => `${x},${y}`).join(' ');
+                  return (
+                    <g key={p.v.id} className={'mx-ahead' + (p === followed ? '' : ' out')} stroke={LINES[ahead.line].color}>
+                      <polyline className="glow" points={points} strokeWidth={(lineWidthPx(k) * 2.6) / k} />
+                      <polyline points={points} strokeWidth={(lineWidthPx(k) * 1.15) / k} />
+                    </g>
+                  );
+                })}
               </g>
               <g className="mx-stations" aria-hidden="true" style={{ strokeWidth: markerStrokePx(k) / k }}>
                 {MARKERS.map((m) => {
