@@ -16,3 +16,6 @@
 
 /favicon.svg
   Cache-Control: public, max-age=86400
+
+/preview.png
+  Cache-Control: public, max-age=86400

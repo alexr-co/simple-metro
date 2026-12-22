@@ -16,6 +16,8 @@ A fast, real-time arrivals board for the Washington DC Metro.
 - A per-station **Info tab**: whether the station is open now, first/last trains today,
   street address with a maps link, live elevator/escalator outages, and service alerts. The tab
   shows how many alerts there are.
+- A preview image and title when the link is shared in a message (`public/preview.png`, drawn from
+  the map data by `node scripts/preview-image.mjs`, which needs Google Chrome).
 - Clean per-station URLs (e.g. `/stations/dca`, `/stations/dupont-circle`) with short
   aliases for airports and well-known stops.
 - On screens at least 860px wide and 460px tall (laptops, tablets and an open foldable like
