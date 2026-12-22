@@ -34,7 +34,8 @@ const SWITCH_HOLD_MS = 1_500;
 const NO_TRAINS: Train[] = [];
 const NO_INCIDENTS: Incident[] = [];
 const LS = { station: 'simply-wmata.station', map: 'simply-wmata.showmap', theme: THEME_KEY };
-// The live map shows beside the arrivals on screens at least this big.
+// The live map shows beside the arrivals on screens at least this big, and
+// in their place on smaller ones.
 const WIDE_QUERY = '(min-width: 860px) and (min-height: 460px)'; // keep in step with styles.css
 // A train stopped mid-route at least this long is shown as held.
 const HELD_AFTER_MIN = 2;
@@ -61,7 +62,7 @@ const minRank = (m: string): number => {
 const lineOf = (code: LineCode | null) =>
   code && LINES[code] ? LINES[code] : { name: String(code ?? '—'), color: '#888', ink: '#fff' };
 
-// Whether the screen is wide enough for the map, as an external store so it
+// Whether the screen is wide enough for the map beside the arrivals, as an external store so it
 // follows window resizes.
 const wideStore = {
   subscribe(cb: () => void) {
@@ -633,14 +634,19 @@ export default function App() {
   const [boardTrains, setTrains] = useState<Train[]>([]);
   const [boardIncidents, setIncidents] = useState<Incident[]>([]);
   const [boardOf, setBoardOf] = useState<string | null>(null);
-  // Desktop map. Train positions are system-wide, so unlike the board they're
+  // Live map. Train positions are system-wide, so unlike the board they're
   // kept across station switches. `stopped` remembers since when each train
   // has been stopped at its current station (snapshot time), to spot holds.
   const wide = useWide();
   // The map can be hidden, giving the arrivals the whole window (remembered).
   const [showMap, setShowMap] = useState(() => localStorage.getItem(LS.map) !== '0');
   const toggleMap = (on: boolean) => { setShowMap(on); localStorage.setItem(LS.map, on ? '1' : '0'); };
-  const mapOn = wide && showMap;
+  // On a small screen the map and the arrivals take turns. It always starts on
+  // the arrivals, and the map isn't loaded until it's first opened.
+  const [phoneMap, setPhoneMap] = useState(false);
+  const [phoneMapUsed, setPhoneMapUsed] = useState(false);
+  const togglePhoneMap = () => { setPhoneMap(!phoneMap); setPhoneMapUsed(true); };
+  const mapOn = wide ? showMap : phoneMap;
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [stopped, setStopped] = useState<Map<string, { stop: string; since: number }>>(() => new Map());
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
@@ -924,7 +930,7 @@ export default function App() {
     : failing           ? 'reconnecting'
     : 'live';
 
-  // ── desktop map ──
+  // ── live map ──
   const stationId = station ? mapId(station.codes[0]) : 'A01';
   const names = useMemo(() => {
     const m = new Map<string, string>();
@@ -991,6 +997,18 @@ export default function App() {
     return () => ro.disconnect();
   }, [recomputeCue, tab]);
 
+  const map = (
+    <div className={'mx-mapslot' + (mapOn ? '' : ' out')} inert={!mapOn}>
+      <SystemMap
+        trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
+        alertStations={alertStations} outages={outages} status={status}
+        hasData={vehicles !== null} updatedAt={updatedAt}
+        hovered={hoveredTrain} selected={selected}
+        onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}
+      />
+    </div>
+  );
+
   return (
     <div className={'mx-app' + (wide && !showMap ? ' nomap' : '')} data-theme={dark ? 'dark' : 'light'}>
     <div className="mx-root">
@@ -1001,15 +1019,14 @@ export default function App() {
                   title={dark ? 'Switch to light' : 'Switch to dark'}>
             <span className="mx-themeicon" key={dark ? 'moon' : 'sun'}>{dark ? <MoonIcon /> : <SunIcon />}</span>
           </button>
-          {wide && (
-            <button type="button" className="mx-panebtn" aria-pressed={showMap} aria-label="Map"
-                    onClick={() => toggleMap(!showMap)} title={showMap ? 'Hide the map' : 'Show the map'}>
-              <MapIcon />
-            </button>
-          )}
+          <button type="button" className="mx-panebtn" aria-pressed={mapOn} aria-label="Map"
+                  onClick={wide ? () => toggleMap(!showMap) : togglePhoneMap}
+                  title={!mapOn ? 'Show the map' : wide ? 'Hide the map' : 'Show the arrivals'}>
+            <MapIcon />
+          </button>
         </div>
         <div className="mx-stationhead">
-          <h1 className="mx-stationName">{station ? station.name : '—'}</h1>
+          <h1 className="mx-stationName">{station ? station.name : '—'}</h1>{' '}
           <div className="mx-tiles">
             {(station ? station.lines : []).map((l) =>
               <LineTile key={l} code={l} size={20} />)}
@@ -1059,6 +1076,10 @@ export default function App() {
         )}
       </section>
 
+      {/* On small screens the map slides in over this part, between the station
+          and the picker, as the arrivals slide out. */}
+      <div className="mx-content">
+      <div className={'mx-arrivals' + (!wide && phoneMap ? ' out' : '')} inert={!wide && phoneMap}>
       <nav className="mx-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'arrivals'}
                 className={'mx-tab' + (tab === 'arrivals' ? ' active' : '')}
@@ -1134,6 +1155,9 @@ export default function App() {
           </svg>
         </div>
       </div>
+      </div>
+      {!wide && phoneMapUsed && map}
+      </div>
 
       <footer className="mx-picker">
         <div className="mx-pickerlabel">Station</div>
@@ -1144,17 +1168,7 @@ export default function App() {
     </div>
     {/* The map stays mounted while hidden: it slides off to the right (and
         can't be focused) while the arrivals pane slides to the centre. */}
-    {wide && (
-      <div className={'mx-mapslot' + (showMap ? '' : ' out')} inert={!showMap}>
-      <SystemMap
-        trains={mapTrains} station={stationId} nameOf={nameOf} onPickStation={pickMapStation}
-        alertStations={alertStations} outages={outages} status={status}
-        hasData={vehicles !== null} updatedAt={updatedAt}
-        hovered={hoveredTrain} selected={selected}
-        onHover={setHoveredTrain} onSelect={setSelectedTrain} dark={dark}
-      />
-      </div>
-    )}
+    {wide && map}
     </div>
   );
 }

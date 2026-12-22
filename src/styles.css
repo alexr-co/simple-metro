@@ -1,5 +1,6 @@
 /* Simple Metro — board styles.
-   The arrivals fill the window on phones. On screens at least 860px wide and
+   The arrivals fill the window on phones, and the live map can take their
+   place. On screens at least 860px wide and
    460px tall (laptops, tablets in landscape, an open foldable in landscape)
    they're a column on
    the left with the live map beside them. */
@@ -106,12 +107,13 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 }
 .mx-stationhead { text-wrap: pretty; line-height: 1.04; }
 /* The line badges sit at the end of the name's last line, so a long name
-   wraps with them instead of pushing them onto a row of their own. */
+   wraps with them instead of pushing them onto a row of their own. The gap
+   before them is a space, so it goes if they do start a new line. */
 .mx-stationName {
   display: inline; margin: 0; font-weight: 800; font-size: 26px; line-height: 1.04;
   letter-spacing: -0.6px;
 }
-.mx-stationhead .mx-tiles { display: inline-flex; vertical-align: 4px; margin: 0 0 0 10px; }
+.mx-stationhead .mx-tiles { display: inline-flex; vertical-align: 4px; margin: 0; }
 .mx-tiles {
   display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap;
   margin-top: 5px;
@@ -575,11 +577,13 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-info-alert:last-child { border-bottom: none; }
 .mx-info-empty { font-size: 13px; color: var(--muted); }
 
-/* ── desktop: arrivals on the left, live map on the right ── */
+/* ── the live map and the arrivals ── */
 /* The theme and map buttons in the arrivals pane's top-right corner. The map
    button fills in while the map is showing. */
 .mx-station { position: relative; }
-.mx-stationhead { padding-right: 48px; }
+/* Room on the right for the two buttons. The header grows when a name wraps
+   or alerts show, and everything below moves down to make room. */
+.mx-stationhead { padding-right: 88px; }
 .mx-panebtns {
   position: absolute; top: max(14px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right));
   z-index: 2; display: flex; gap: 8px;
@@ -594,14 +598,34 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-panebtn[aria-pressed='false'] { color: var(--muted); }
 .mx-panebtn[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 
+.mx-content, .mx-arrivals { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+
+/* Small screens: the map and the arrivals take turns between the station and
+   the picker, which stay put. It's the same slide as on big screens (the map
+   comes in from the right), a little quicker as it has less far to go. */
+@media not all and (min-width: 860px) and (min-height: 460px) {
+  .mx-app { --slide: 0.4s cubic-bezier(0.3, 0.7, 0.2, 1); }
+  .mx-content { position: relative; overflow: hidden; }
+  .mx-arrivals, .mx-mapslot { transition: transform var(--slide), visibility 0s; }
+  .mx-mapslot { position: absolute; inset: 0; display: flex; }
+  .mx-arrivals.out, .mx-mapslot.out { visibility: hidden; transition: transform var(--slide), visibility 0s 0.4s; }
+  .mx-arrivals.out { transform: translateX(-100%); }
+  .mx-mapslot.out { transform: translateX(100%); }
+  /* The first time, the map is added already open, so it needs telling where to slide from. */
+  @starting-style { .mx-mapslot:not(.out) { transform: translateX(100%); } }
+}
+@media not all and (min-width: 860px) and (min-height: 460px) {
+  @media (prefers-reduced-motion: reduce) {
+    .mx-arrivals, .mx-arrivals.out, .mx-mapslot, .mx-mapslot.out { transition: none; }
+  }
+}
+
+/* Big screens: arrivals on the left, live map on the right. */
 @media (min-width: 860px) and (min-height: 460px) {
   /* --pane: the arrivals pane beside the map; --pane-wide: on its own, centred. */
   .mx-app { --pane: 460px; --pane-wide: 620px; --slide: 0.5s cubic-bezier(0.3, 0.7, 0.2, 1);
             position: relative; overflow: hidden; height: 100dvh; background: var(--paper); }
   .mx-panebtns { top: 18px; right: 20px; }
-  /* Room on the right for the two buttons. The header grows when a name
-     wraps or alerts show, and everything below moves down to make room. */
-  .mx-stationhead { padding-right: 88px; }
   .mx-root {
     flex: none; width: var(--pane); margin-left: 0;
     border-right: 1px solid var(--rule);
@@ -656,7 +680,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-stage.dragging { cursor: grabbing; }
 .mx-stage svg { position: absolute; inset: 0; display: block; }
 .mx-view { transition: transform 0.45s ease; }
-.mx-stage.dragging .mx-view, .mx-stage.resizing .mx-view { transition: none; }
+.mx-stage.dragging .mx-view, .mx-stage.wheeling .mx-view, .mx-stage.resizing .mx-view { transition: none; }
 
 .mx-backdrop path { stroke-linejoin: round; stroke-linecap: round; }
 .mx-backdrop .dc { fill: var(--dc-land); stroke: var(--dc-edge); stroke-width: 1.5px; stroke-dasharray: 6 5; vector-effect: non-scaling-stroke; }
@@ -693,8 +717,11 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-selst circle { fill: none; stroke: var(--ink); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .mx-selst .pulse { stroke-width: 2px; transform-box: fill-box; transform-origin: center; animation: mxring 2.4s ease-out infinite; }
 @keyframes mxring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.9); opacity: 0; } }
-.mx-sthit { fill: transparent; cursor: pointer; }
-.mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5px; stroke-opacity: 0.5; vector-effect: non-scaling-stroke; }
+.mx-sthit, .mx-mtrain .hit { fill: transparent; cursor: pointer; }
+.mx-sthit, .mx-mtrain { -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) {
+  .mx-sthit:hover { stroke: var(--ink); stroke-width: 1.5px; stroke-opacity: 0.5; vector-effect: non-scaling-stroke; }
+}
 
 .mx-mtrain { cursor: pointer; transition: transform 1s ease, opacity 0.3s; outline: none; }
 .mx-trains.stale .mx-mtrain { opacity: 0.4; }
@@ -706,6 +733,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-mtrain .arrow { fill: var(--arrow); stroke: var(--train-edge); stroke-width: 1.6px; stroke-linejoin: round; paint-order: stroke; }
 .mx-mtrain .ring { fill: none; stroke: var(--ink); }
 .mx-mtrain:focus-visible .ring, .mx-mtrain:focus-visible .dot { stroke: var(--ink); }
+.mx-tagpos { pointer-events: none; transition: transform 1s ease; }   /* moves with its train */
 .mx-tag rect { fill: var(--card); stroke: var(--rule); }
 .mx-tag text { fill: var(--ink); font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
 .mx-tag text.sub { fill: var(--muted); }
@@ -741,7 +769,7 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
 .mx-maplegend .k-held { background: var(--stage); border: 3px solid #C8102E; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mx-view, .mx-mtrain, .mx-lines polyline { transition: none; }
+  .mx-view, .mx-mtrain, .mx-tagpos, .mx-lines polyline { transition: none; }
   .mx-selst .pulse, .mx-mtrain .dot.held { animation: none; }
 }
 
@@ -770,8 +798,8 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   .mx-root {
     display: grid;
     grid-template-columns: minmax(250px, 38%) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: "station tabs" "station board" "picker board";
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "station content" "picker content";
   }
   .mx-station {
     grid-area: station; overflow-y: auto; min-height: 0;
@@ -780,8 +808,9 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   }
   .mx-panebtns { top: 10px; right: 12px; }
   .mx-stationName { font-size: 22px; }
-  .mx-tabs { grid-area: tabs; padding-right: env(safe-area-inset-right); }
-  .mx-boardwrap { grid-area: board; padding-right: env(safe-area-inset-right); }
+  .mx-content { grid-area: content; }
+  .mx-tabs { padding-right: env(safe-area-inset-right); }
+  .mx-boardwrap { padding-right: env(safe-area-inset-right); }
   .mx-picker {
     grid-area: picker; border-right: 1px solid var(--rule);
     padding: 10px 18px 12px max(18px, env(safe-area-inset-left));
@@ -795,3 +824,21 @@ html[data-theme="dark"] body { background: radial-gradient(120% 90% at 50% 0%, #
   .mx-map { padding: 16px 18px; gap: 10px; }
   .mx-maptitle span { display: none; }
 }
+
+/* Map on a small screen: it runs edge to edge, with its buttons over the
+   bottom corner. The station's name is just above, so the header goes. */
+@media not all and (min-width: 860px) and (min-height: 460px) {
+  .mx-map { position: relative; height: auto; padding: 0; gap: 0; border-top: 1.5px solid var(--rule-strong); }
+  .mx-maptitle, .mx-maplegend .hint { display: none; }
+  .mx-stage { border: none; border-radius: 0; }
+  .mx-maphead { position: absolute; z-index: 1; bottom: 46px; right: max(12px, env(safe-area-inset-right)); }
+  .mx-mapbtns button { height: 40px; }
+  .mx-mapbtns button:not(.wide) { width: 40px; }
+  .mx-mapbtns button:disabled { opacity: 1; color: var(--muted); }
+  .mx-maplegend {
+    height: 34px; justify-content: center; font-size: 10px; letter-spacing: 0;
+    border-top: 1px solid var(--rule); padding: 0 env(safe-area-inset-right) 0 0;
+  }
+  .mx-maplegend .keys { gap: 10px; }
+}
+@media (orientation: landscape) and (max-height: 459px) { .mx-map { border-top: none; } }

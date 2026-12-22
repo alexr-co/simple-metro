@@ -18,9 +18,12 @@ A fast, real-time arrivals board for the Washington DC Metro.
     clicking either one follows the train and fades the other lines.
   - Trains stopped mid-route for 2+ minutes show as held.
   - Stations named in service alerts, and stations with an elevator out, get a badge.
-  - Zoom from the whole system down to a few stations. The zoom level is remembered.
+  - Zoom from the whole system down to a few stations with the buttons, by scrolling, or by
+    pinching. The zoom level is remembered.
   - The map button hides it: the map slides away and the arrivals move to the centre.
-  Narrower screens show only the arrivals.
+- On smaller screens, the map button switches between the arrivals and the map. The map
+  slides in from the right as the arrivals slide out; the station and the picker stay put.
+  Drag with one finger, pinch with two, and tap a station or a train.
 - Light and dark themes that follow the device, with a sun/moon button to pick one.
   The page around the app follows the chosen theme too, so iOS Safari's status bar and
   toolbar area match it.
@@ -57,7 +60,7 @@ app's "updated Xs ago" label shows its real age.
 ### API
 | Route | Returns |
 |---|---|
-| `/api/wmata/board/:codes` | What the app polls: predictions and incidents, plus `ts` (when the predictions were fetched) and `nextInMs` (when they go stale). Add `?vehicles=1` for every train's position too (the desktop map does) |
+| `/api/wmata/board/:codes` | What the app polls: predictions and incidents, plus `ts` (when the predictions were fetched) and `nextInMs` (when they go stale). Add `?vehicles=1` for every train's position too (the live map does) |
 | `/api/wmata/stations` | All stations, with address and coordinates |
 | `/api/wmata/incidents` | Current service incidents |
 | `/api/wmata/station-times/:codes` | First/last trains by weekday |
@@ -94,7 +97,14 @@ arrivals pane's top-right corner hides it: the map slides away and the arrivals 
 the centre, a little wider. The choice is remembered, and while the map is hidden the app
 doesn't download train positions or elevator outages.
 
-Beside it, the sun/moon button switches between light and dark, with a short cross-fade. The app follows the
+On smaller screens the map and the arrivals take turns in the space between the station and
+the picker. The app always opens on the arrivals there, and doesn't load the area map until the
+map is first opened.
+
+Zooming is continuous (`src/lib/map-view.ts`): pinching and scrolling keep the point under the
+fingers or the pointer in place, and the buttons step between set levels.
+
+Beside the map button, the sun/moon button switches between light and dark, with a short cross-fade. The app follows the
 device's setting until someone uses that button; picking the device's own theme again goes
 back to following the device.
 
@@ -107,7 +117,7 @@ The map comes from `scripts/system-map/build.py` (Python 3, no packages), which 
 
 - `src/lib/system-map.ts`: station positions and line paths (loaded with the app).
 - `src/lib/system-backdrop.ts`: the area map and place names. It's about 380 KB, so the app
-  loads it only when the desktop map opens.
+  loads it only when the map opens.
 - `src/lib/streets/*.json`: local streets within 3 km of a station, in 3 km squares. The
   map loads a square only when you zoom in on it.
 
@@ -176,7 +186,7 @@ written outside the project.
 |---|---|
 | `npm run dev` | App + API with hot reload |
 | `npm run lint` | ESLint |
-| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement |
+| `npm test` | Unit tests (Vitest): protobuf reader, fuzzy matcher, validation, train placement, map zoom |
 | `npm run build` | Typechecks the app and the Worker, then builds both into `dist/` |
 | `npm run check` | All of the above, as CI runs them |
 | `npm run preview` | Builds and serves the production output locally. It doesn't load `.dev.vars`, so API data calls fail; use it to check the built site and its headers. |

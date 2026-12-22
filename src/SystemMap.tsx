@@ -1,11 +1,17 @@
-/* Desktop map: the whole system at its real proportions over a map of the area,
+/* Live map: the whole system at its real proportions over a map of the area,
    with every train in service drawn where it is. Centred on the selected
-   station; drag to look around. Station markers pick a station; trains can be
+   station; drag to look around, pinch or scroll to zoom. Station markers pick a station; trains can be
    followed. */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import {
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type KeyboardEvent, type PointerEvent, type ReactNode,
+} from 'react';
 import { LINES, type ElevatorOutage, type LineCode } from './lib/metro-data';
-import { VIEW, ROUTES, MARKERS } from './lib/system-map';
+import { ROUTES, MARKERS } from './lib/system-map';
+import {
+  DEFAULT_ZOOM, MAX_ZOOM, clampZoom, pointAt, viewAt, zoomAround, type Point,
+} from './lib/map-view';
 import { LABEL_PX, PLACE_PX, placeLabels, placePlaces } from './lib/map-labels';
 import {
   dotRadiusPx, lineWidthPx, markerExtentPx, markerStrokePx, offsetPath, pillLengthPx, pillThicknessPx,
@@ -21,15 +27,6 @@ export interface MapTrain {
 }
 type Status = 'loading' | 'live' | 'reconnecting' | 'error';
 
-// Zoom levels as how many map units (150 to the km) fit across the map,
-// after level 0, which fits the whole system in the window. The default fits
-// downtown; the closest shows a few blocks.
-const ZOOM_WIDTHS = [4500, 2400, 1300, 750, 420, 220];
-const ZOOMS = ZOOM_WIDTHS.length + 1;
-const DEFAULT_ZOOM = 4;
-const FIT_PAD_PX = 28;          // space around the whole system at level 0
-const PAN_PAD_PX = 180;         // how far past the outermost stations you can drag, on screen:
-                                // room for the longest name (Franconia–Springfield)
 const LS_ZOOM = 'simply-wmata.mapzoom3';   // new key whenever the levels change
 // The map of the area (roads, parks, place names) is big, so it loads with
 // the map rather than with the app; local streets load a 3 km square at a
@@ -48,6 +45,20 @@ const OutageMark = () => <><rect x={-7} y={-7} width={14} height={14} rx={3} /><
 const TRAIN_R = 6.5;           // the train symbol is drawn at this radius, then scaled
 const TAG_CHAR_PX = 7.4;       // 11px with the tag's letter spacing
 const RESIZE_SETTLE_MS = 200;  // a resize counts as over after this long without changes
+const WHEEL_SETTLE_MS = 200;   // and so does zooming with the wheel or trackpad
+// How fast scrolling zooms, per px scrolled. A trackpad pinch arrives as a
+// scroll with ctrlKey set, in much smaller steps.
+const WHEEL_SPEED = 0.002, WHEEL_PINCH_SPEED = 0.01;
+const WHEEL_LINE_PX = 16;      // for browsers that report scrolling in lines
+// Moving further than this is a drag, not a click. Fingers wobble more than mice.
+const DRAG_PX = 5, TOUCH_DRAG_PX = 10;
+// Fingers also need bigger targets. A station's grows only until it meets its
+// nearest neighbour's.
+const TOUCH = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+const TOUCH_STATION_PX = 20, TOUCH_TRAIN_PX = 14;
+const NEAREST = new Map(MARKERS.map((m) => [m.id,
+  Math.min(...MARKERS.filter((o) => o !== m).map((o) => Math.hypot(o.x - m.x, o.y - m.y)))]));
+const TAG_EDGE_PX = 8;         // a followed train's tag stays this far inside the map
 
 // Badge corners around a station (alert first, then elevator), away from its label.
 const CORNERS: [number, number][] = [[1, -1], [-1, -1], [1, 1], [-1, 1]];
@@ -57,9 +68,11 @@ function badgeCorners(side: [number, number] | undefined): [number, number][] {
 }
 
 function savedZoom(): number {
-  const z = Number(localStorage.getItem(LS_ZOOM));
-  return Number.isInteger(z) && z >= 0 && z < ZOOMS && localStorage.getItem(LS_ZOOM) !== null ? z : DEFAULT_ZOOM;
+  const saved = localStorage.getItem(LS_ZOOM);
+  const z = Number(saved);
+  return saved !== null && Number.isFinite(z) ? clampZoom(z) : DEFAULT_ZOOM;
 }
+const saveZoom = (z: number) => localStorage.setItem(LS_ZOOM, String(Math.round(z * 100) / 100));
 
 function AgeChip({ updatedAt }: { updatedAt: number }) {
   const now = useNowSecond();
@@ -107,63 +120,140 @@ export default function SystemMap({
   }, []);
 
   const [zoom, setZoomState] = useState(savedZoom);
-  const setZoom = (z: number) => {
-    const next = Math.min(ZOOMS - 1, Math.max(0, z));
-    setZoomState(next);
-    localStorage.setItem(LS_ZOOM, String(next));
-  };
+  const setZoom = (z: number) => { setZoomState(clampZoom(z)); saveZoom(clampZoom(z)); };
 
   // Where the view is centred: the selected station, unless the map has been
   // dragged. Switching stations re-centres.
-  const [center, setCenter] = useState<{ x: number; y: number } | null>(null);
+  const [center, setCenter] = useState<Point | null>(null);
   const [centeredOn, setCenteredOn] = useState(station);
   if (centeredOn !== station) { setCenteredOn(station); setCenter(null); }
 
-  // Level 0 fits the stations into the window both ways, with a margin.
-  const fitK = size.w > 0
-    ? Math.min((size.w - 2 * FIT_PAD_PX) / VIEW.w, (size.h - 2 * FIT_PAD_PX) / VIEW.h)
-    : 1;
-  const W = zoom === 0 ? size.w / fitK : ZOOM_WIDTHS[zoom - 1];
-  const k = size.w > 0 ? size.w / W : 1;
-  const H = size.h / k;
-  const target = center ?? STATION_XY.get(station) ?? { x: 0, y: 0 };
-  const clampAxis = (c: number, span: number, lo: number, len: number) =>
-    span >= len ? lo + len / 2 : Math.min(Math.max(c, lo + span / 2), lo + len - span / 2);
-  // Level 0 always shows the whole system, centred. Closer in, the view can
-  // go a screen-sized margin past the outermost stations, so their names fit.
-  const pad = zoom === 0 ? 0 : PAN_PAD_PX / k;
-  const cx = clampAxis(target.x, W, VIEW.x - pad, VIEW.w + 2 * pad);
-  const cy = clampAxis(target.y, H, VIEW.y - pad, VIEW.h + 2 * pad);
+  const { W, H, k, cx, cy } = viewAt(zoom, center ?? STATION_XY.get(station) ?? { x: 0, y: 0 }, size);
 
-  // Drag to pan. Pointer capture starts only once the pointer has moved, so
-  // a plain click still reaches the station or train under it.
-  const drag = useRef<{ id: number; sx: number; sy: number; cx: number; cy: number; moved: boolean } | null>(null);
+  // The view as of the latest gesture event, which can be ahead of the last
+  // render when several events arrive in one frame.
+  const now = useRef({ zoom, center: { x: cx, y: cy }, size });
+  useLayoutEffect(() => { now.current = { zoom, center: { x: cx, y: cy }, size }; });
+  const look = useCallback((next: { zoom: number; center: Point }) => {
+    now.current = { ...now.current, ...next };
+    setZoomState(next.zoom);
+    setCenter(next.center);
+  }, []);
+  const currentView = () => viewAt(now.current.zoom, now.current.center, now.current.size);
+  const onStage = (e: { clientX: number; clientY: number }): Point => {
+    const box = stageRef.current!.getBoundingClientRect();
+    return { x: e.clientX - box.left - stageRef.current!.clientLeft, y: e.clientY - box.top - stageRef.current!.clientTop };
+  };
+
+  // One finger (or the mouse) drags the map; two pinch it. Either way the map
+  // points under the fingers when the gesture began stay under them. Pointer
+  // capture starts only once the pointer has moved, so a plain click still
+  // reaches the station or train under it.
+  const pointers = useRef(new Map<number, Point>());
+  const gesture = useRef<{ start: Point; point: Point; dist: number; k: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
   const suppressClick = useRef(false);
+  // The middle of the fingers, and how far apart they are (0 for one).
+  const grip = () => {
+    const [a, b = a] = [...pointers.current.values()];
+    return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  // Starts over whenever a finger is added or lifted, so the map doesn't jump.
+  const beginGesture = (moved: boolean) => {
+    const { mid, dist } = grip(), view = currentView();
+    gesture.current = { start: mid, point: pointAt(view, mid, now.current.size), dist, k: view.k, moved };
+  };
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0) return;
-    drag.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, cx, cy, moved: false };
+    if (e.button !== 0 || pointers.current.size === 2) return;
+    pointers.current.set(e.pointerId, onStage(e));
+    const pinching = pointers.current.size === 2;
+    if (pinching) {
+      for (const id of pointers.current.keys()) e.currentTarget.setPointerCapture(id);
+      setDragging(true);
+    }
+    beginGesture(pinching);
   };
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
-    if (!d.moved) { d.moved = true; setDragging(true); e.currentTarget.setPointerCapture(e.pointerId); }
-    setCenter({ x: d.cx - dx / k, y: d.cy - dy / k });
+    const g = gesture.current;
+    if (!g || !pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, onStage(e));
+    const { mid, dist } = grip();
+    if (!g.moved) {
+      if (Math.hypot(mid.x - g.start.x, mid.y - g.start.y) < (e.pointerType === 'touch' ? TOUCH_DRAG_PX : DRAG_PX)) return;
+      g.moved = true;
+      setDragging(true);
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    if (g.dist > 0 && dist > 0) {
+      look(zoomAround(g.point, mid, (g.k * dist) / g.dist, now.current.size));
+    } else {
+      const { size: s, zoom: z } = now.current;
+      const v = viewAt(z, { x: g.point.x - (mid.x - s.w / 2) / g.k, y: g.point.y - (mid.y - s.h / 2) / g.k }, s);
+      look({ zoom: z, center: { x: v.cx, y: v.cy } });
+    }
   };
-  const endDrag = () => {
-    if (drag.current?.moved) {
+  const onPointerEnd = (e: PointerEvent<SVGSVGElement>) => {
+    if (!pointers.current.delete(e.pointerId)) return;
+    if (gesture.current?.dist) saveZoom(now.current.zoom);
+    if (pointers.current.size > 0) { beginGesture(true); return; }
+    if (gesture.current?.moved) {
       suppressClick.current = true;
       setTimeout(() => { suppressClick.current = false; }, 0);
     }
-    drag.current = null;
+    gesture.current = null;
     setDragging(false);
   };
+
+  // Scrolling zooms around the pointer, and so does pinching a trackpad: that
+  // comes as a scroll too, except in Safari, which has its own gesture events.
+  // Added by hand because React's wheel listeners can't stop the page zooming.
+  const [wheeling, setWheeling] = useState(false);
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const zoomBy = (factor: number, e: { clientX: number; clientY: number }) => {
+      const { zoom: z, center: c, size: s } = now.current;
+      if (s.w <= 0 || pointers.current.size > 0) return;
+      const box = el.getBoundingClientRect();
+      const at = { x: e.clientX - box.left - el.clientLeft, y: e.clientY - box.top - el.clientTop };
+      const view = viewAt(z, c, s);
+      const next = zoomAround(pointAt(view, at, s), at, view.k * factor, s);
+      clearTimeout(settle);
+      settle = setTimeout(() => { setWheeling(false); saveZoom(now.current.zoom); }, WHEEL_SETTLE_MS);
+      if (next.zoom === z) return;     // already all the way in or out
+      setWheeling(true);
+      look(next);
+    };
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const px = e.deltaY * (e.deltaMode === 1 ? WHEEL_LINE_PX : 1);
+      zoomBy(Math.exp(-px * (e.ctrlKey ? WHEEL_PINCH_SPEED : WHEEL_SPEED)), e);
+    };
+    let lastScale = 1;
+    const onGesture = (ev: Event) => {
+      ev.preventDefault();
+      const e = ev as Event & { scale: number; clientX: number; clientY: number };
+      if (e.type === 'gesturechange') zoomBy(e.scale / lastScale, e);
+      lastScale = e.type === 'gesturestart' ? 1 : e.scale;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('gesturestart', onGesture);
+    el.addEventListener('gesturechange', onGesture);
+    return () => {
+      clearTimeout(settle);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', onGesture);
+      el.removeEventListener('gesturechange', onGesture);
+    };
+  }, [look]);
   const click = (fn: () => void) => () => { if (!suppressClick.current) fn(); };
   const keyActivate = (fn: () => void) => (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
   };
+
+  const stationHitPx = (m: (typeof MARKERS)[number]) => Math.max(10, markerExtentPx(m, k) + 5,
+    TOUCH ? Math.min(TOUCH_STATION_PX, (NEAREST.get(m.id)! * k) / 2) : 0);
 
   const sel = trains.find((t) => t.p.v.id === selected) ?? null;
   const focusLine = sel?.p.v.line ?? null;
@@ -188,6 +278,34 @@ export default function SystemMap({
     .map((o) => o.location).join('; ');
   const sorted = [...trains].sort((a, b) =>
     LINE_ORDER.indexOf(a.p.v.line) - LINE_ORDER.indexOf(b.p.v.line) || a.p.v.dir - b.p.v.dir || a.p.s - b.p.s);
+  const describe = (t: MapTrain) => {
+    const { v } = t.p, held = t.heldMin != null;
+    const dest = v.dest ? nameOf(mapId(v.dest)) : nameOf(t.p.route.stations[t.p.route.stations.length - 1]);
+    const where = held ? `Held at ${nameOf(t.p.at!)} · ${t.heldMin} min`
+      : t.p.at ? `At ${nameOf(t.p.at)}` : `Next: ${nameOf(t.p.next)}`;
+    return { held, dest, where };
+  };
+  // The followed train's tag: on its right, or its left near the right edge.
+  // Where neither side has room (a phone), it goes underneath.
+  const tagFor = (t: MapTrain) => {
+    const { v, x, y } = t.p, { held, dest, where } = describe(t);
+    const line1 = [LINES[v.line].name[0], dest, v.cars ? `${v.cars} car` : '', t.eta ?? ''].filter(Boolean).join(' · ');
+    const tagW = Math.max(line1.length, where.length) * TAG_CHAR_PX + 22;
+    const screenX = (x - cx) * k + size.w / 2, gap = (r + 10) * k;
+    const fitsRight = screenX + gap + tagW <= size.w - 12, fitsLeft = screenX - gap - tagW >= TAG_EDGE_PX;
+    const tagX = fitsRight ? gap : fitsLeft ? -gap - tagW
+      : Math.max(TAG_EDGE_PX - screenX, Math.min(-tagW / 2, size.w - TAG_EDGE_PX - tagW - screenX));
+    const tagY = fitsRight || fitsLeft ? 0 : r * 2.6 * k + 29;
+    return (
+      <g key={v.id} className="mx-tagpos" aria-hidden="true" style={{ transform: `translate(${x}px, ${y}px)` }}>
+        <g transform={`scale(${1 / k}) translate(${tagX} ${tagY})`} className="mx-tag">
+          <rect y={-21} width={tagW} height={42} rx={8} />
+          <text x={11} y={-4}>{line1.toUpperCase()}</text>
+          <text x={11} y={13} className={held ? 'held' : 'sub'}>{where.toUpperCase()}</text>
+        </g>
+      </g>
+    );
+  };
   const selXY = STATION_XY.get(station);
   const markerById = new Map(MARKERS.map((m) => [m.id, m]));
   const selMarker = markerById.get(station);
@@ -235,17 +353,17 @@ export default function SystemMap({
           <span>{hasData ? `${trains.length} trains · ` : ''}{nameOf(station)}</span>
         </div>
         <div className="mx-mapbtns">
-          <button type="button" onClick={() => setZoom(zoom - 1)} disabled={zoom === 0} aria-label="Zoom out">−</button>
-          <button type="button" onClick={() => setZoom(zoom + 1)} disabled={zoom === ZOOMS - 1} aria-label="Zoom in">+</button>
+          <button type="button" onClick={() => setZoom(Math.ceil(zoom - 0.05) - 1)} disabled={zoom === 0} aria-label="Zoom out">−</button>
+          <button type="button" onClick={() => setZoom(Math.floor(zoom + 0.05) + 1)} disabled={zoom === MAX_ZOOM} aria-label="Zoom in">+</button>
           <button type="button" className="wide" onClick={() => { setCenter(null); setZoom(DEFAULT_ZOOM); }}>Recenter</button>
         </div>
       </div>
 
-      <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '') + (resizing ? ' resizing' : '')}
+      <div className={'mx-stage' + (dark ? ' dark' : '') + (dragging ? ' dragging' : '') + (wheeling ? ' wheeling' : '') + (resizing ? ' resizing' : '')}
            ref={stageRef}>
         {size.w > 0 && (
           <svg width="100%" height="100%" onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-               onPointerUp={endDrag} onPointerCancel={endDrag}
+               onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
                role="group" aria-label={`Map of Metro lines centred on ${nameOf(station)}`}>
             <g className="mx-view" style={{
               transform: `translate(${size.w / 2}px, ${size.h / 2}px) scale(${k}) translate(${-cx}px, ${-cy}px)`,
@@ -323,7 +441,7 @@ export default function SystemMap({
               {/* Station hit targets. Mouse only: the station picker is the keyboard route. */}
               <g>
                 {MARKERS.map((m) => (
-                  <circle key={m.id} cx={m.x} cy={m.y} r={Math.max(10, markerExtentPx(m, k) + 5) / k} className="mx-sthit"
+                  <circle key={m.id} cx={m.x} cy={m.y} r={stationHitPx(m) / k} className="mx-sthit"
                           onClick={click(() => onPickStation(m.id))}>
                     <title>{nameOf(m.id)}</title>
                   </circle>
@@ -334,28 +452,21 @@ export default function SystemMap({
                   const { v, x, y, angle } = t.p;
                   const isSel = v.id === selected, isHov = v.id === hovered;
                   const ln = LINES[v.line];
-                  const held = t.heldMin != null;
-                  const dest = v.dest ? nameOf(mapId(v.dest)) : nameOf(t.p.route.stations[t.p.route.stations.length - 1]);
-                  const where = held ? `Held at ${nameOf(t.p.at!)} · ${t.heldMin} min`
-                    : t.p.at ? `At ${nameOf(t.p.at)}` : `Next: ${nameOf(t.p.next)}`;
-                  const line1 = `${ln.name[0]} · ${dest} · ${v.cars ? `${v.cars} car` : ''}${t.eta ? ` · ${t.eta}` : ''}`
-                    .replace(/ · $/, '').replace(' ·  · ', ' · ');
+                  const { held, dest, where } = describe(t);
                   const glow = dark
                     ? `drop-shadow(0 0 3.5px rgba(${GLOW[v.line]},0.9)) drop-shadow(0 0 10px rgba(${GLOW[v.line]},0.4))`
                     : `drop-shadow(0 0.8px 1.5px rgba(22,20,13,0.4)) drop-shadow(0 0 6px rgba(${GLOW[v.line]},0.4))`;
                   const dim = focusLine && v.line !== focusLine;
-                  // Tag on the right of the train, or the left near the right edge.
-                  const tagW = Math.max(line1.length, where.length) * TAG_CHAR_PX + 22;
-                  const screenX = (x - cx) * k + size.w / 2;
-                  const flip = screenX + (r + 10) * k + tagW > size.w - 12;
                   const toggle = () => onSelect(isSel ? null : v.id);
                   return (
                     <g key={v.id} className={'mx-mtrain' + (dim ? ' dim' : '')} style={{ transform: `translate(${x}px, ${y}px)` }}
                        role="button" tabIndex={0} aria-pressed={isSel}
                        aria-label={`${ln.name} line train to ${dest}, ${where.toLowerCase()}`}
                        onClick={click(toggle)} onKeyDown={keyActivate(toggle)}
-                       onMouseEnter={() => onHover(v.id)} onMouseLeave={() => onHover(null)}
-                       onFocus={() => onHover(v.id)} onBlur={() => onHover(null)}>
+                       onPointerEnter={(e) => { if (e.pointerType === 'mouse') onHover(v.id); }}
+                       onPointerLeave={() => onHover(null)}
+                       onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) onHover(v.id); }} onBlur={() => onHover(null)}>
+                      {TOUCH && <circle r={TOUCH_TRAIN_PX / k} className="hit" />}
                       {(isSel || isHov) && <circle r={r * 2.6} className="ring" strokeWidth={(isSel ? 2.2 : 1.2) * f} />}
                       <path className="arrow" transform={`rotate(${angle}) scale(${f})`} d="M8.5 -5L18 0L8.5 5Z" />
                       <circle r={r} className={held ? 'dot held' : 'dot'} style={{
@@ -364,17 +475,11 @@ export default function SystemMap({
                         strokeWidth: (held ? 3 : 1.5) * f,
                         filter: glow,
                       }} />
-                      {isSel && (
-                        <g transform={`translate(${flip ? -(r + 10) : r + 10} 0) scale(${1 / k})`} className="mx-tag">
-                          <rect x={flip ? -tagW : 0} y={-21} width={tagW} height={42} rx={8} />
-                          <text x={flip ? -tagW + 11 : 11} y={-4}>{line1.toUpperCase()}</text>
-                          <text x={flip ? -tagW + 11 : 11} y={13} className={held ? 'held' : 'sub'}>{where.toUpperCase()}</text>
-                        </g>
-                      )}
                     </g>
                   );
                 })}
               </g>
+              {sel && tagFor(sel)}
             </g>
           </svg>
         )}
@@ -394,7 +499,7 @@ export default function SystemMap({
           <span><svg width="15" height="15" viewBox="-9 -9 18 18" aria-hidden="true" className="mx-alertmark"><AlertMark /></svg>Service alert</span>
           <span><svg width="15" height="15" viewBox="-8 -8 16 16" aria-hidden="true" className="mx-outmark"><OutageMark /></svg>Elevator out</span>
         </div>
-        <span className="hint">Click a station for its arrivals · click a train to follow it · drag to move</span>
+        <span className="hint">Click a station or train · drag to move · scroll to zoom</span>
       </div>
     </section>
   );
